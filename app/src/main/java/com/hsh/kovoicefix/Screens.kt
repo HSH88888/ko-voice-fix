@@ -20,6 +20,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilterChip
@@ -126,6 +127,7 @@ fun CompareTab(
     onTier: (Int) -> Unit,
     learnEpoch: Int,
     learnedCount: Int,
+    listening: Boolean,
     onSpeak: () -> Unit,
     onLearned: (Int) -> Unit,
     onClearLearning: () -> Unit,
@@ -158,19 +160,36 @@ fun CompareTab(
                     modifier = Modifier
                         .size(88.dp)
                         .clip(CircleShape)
-                        .background(MaterialTheme.colorScheme.primary),
+                        .background(
+                            if (listening) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
+                        ),
                     contentAlignment = Alignment.Center,
                 ) {
                     TextButton(onClick = onSpeak) {
-                        Text("🎤", fontSize = 36.sp)
+                        Text(if (listening) "⏹" else "🎤", fontSize = 36.sp)
                     }
                 }
                 Spacer(Modifier.height(6.dp))
-                Button(onClick = onSpeak) { Text("구글 음성 입력 (ko-KR)") }
+                Button(
+                    onClick = onSpeak,
+                    colors = if (listening) {
+                        ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
+                    } else {
+                        ButtonDefaults.buttonColors()
+                    },
+                ) { Text(if (listening) "🎙️ 듣는 중... (누르면 중지)" else "🎤 구글 음성 입력 (ko-KR)") }
                 Text(
-                    "마이크를 누르면 구글 음성 인식이 열립니다 · 기기에 인식 앱이 없으면 아래 칸에 직접 입력하세요",
+                    if (listening) {
+                        "듣는 중 — 말하는 대로 원문과 교정이 바로바로 바뀝니다 (팝업 없음)"
+                    } else {
+                        "마이크를 누르면 팝업 없이 바로 듣습니다 · 다시 누르면 멈춥니다 · 인식 앱이 없으면 아래 칸에 직접 입력하세요"
+                    },
                     style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = if (listening) {
+                        MaterialTheme.colorScheme.error
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    },
                     modifier = Modifier.padding(top = 4.dp),
                 )
             }
@@ -318,6 +337,8 @@ fun SimulatorTab(
     onRawChange: (String) -> Unit,
     learnEpoch: Int,
     customModels: List<CustomModel>,
+    listening: Boolean,
+    onSpeak: () -> Unit,
     onLoadModel: () -> Unit,
     onRemoveModel: (CustomModel) -> Unit,
 ) {
@@ -351,8 +372,30 @@ fun SimulatorTab(
             )
         }
         item {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(onClick = onLoadModel) { Text("외부 모델(.kvf) 불러오기") }
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Button(
+                        onClick = onSpeak,
+                        colors = if (listening) {
+                            ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error)
+                        } else {
+                            ButtonDefaults.buttonColors()
+                        },
+                    ) {
+                        Text(if (listening) "🎙️ 듣는 중... (누르면 중지)" else "🎤 구글 음성 입력")
+                    }
+                    OutlinedButton(onClick = onLoadModel) { Text("외부 모델(.kvf)") }
+                }
+                if (listening) {
+                    Text(
+                        "듣는 중 — 말하는 대로 네 가지 크기의 교정이 바로바로 바뀝니다 (팝업 없음)",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                }
             }
         }
         item {

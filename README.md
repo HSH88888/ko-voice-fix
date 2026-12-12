@@ -75,14 +75,21 @@ KVFM | ver u16 | tier u16 | 전체길이 u32 | 단어수 | 별칭수 | 바이그
 
 ## 앱
 
+### 1.0.1 (versionCode 2) — 백그라운드 음성 인식
+- 마이크를 누르면 **팝업 창 없이** 화면 안에서 바로 듣습니다 (`SpeechRecognizer.createSpeechRecognizer` + `RecognitionListener`, `ko-KR`, 중간 결과 켬).
+- 듣는 동안 `onPartialResults`·`onResults` 가 **원문(`raw`)으로 실시간** 흘러 들어가서, 말하는 대로 구글 원문과 Rust 교정이(시뮬레이터 탭의 네 크기까지) 바로바로 바뀝니다.
+- 마이크를 다시 누르면 중지 — 버튼이 `🎙️ 듣는 중... (누르면 중지)` 로 바뀌고 두 탭 모두 같은 상태를 보여 줍니다.
+- 첫 마이크 탭에서 `RECORD_AUDIO` 권한을 요청하고, 인식기가 없는 기기·오류에는 스낵바로 안내합니다.
+
 ### 탭 1 · 구글 음성 입력 비교
-- 큰 마이크 버튼 → `RecognizerIntent.ACTION_RECOGNIZE_SPEECH` (`ko-KR`). 구글 음성 인식 앱이 없는 기기에서는 안내 후 **직접 입력**으로 그대로 쓸 수 있습니다.
+- 큰 마이크 버튼 → 백그라운드 듣기(팝업 없음). 다시 누르면 멈춥니다. 구글 음성 인식 앱이 없는 기기에서는 안내 후 **직접 입력**으로 그대로 쓸 수 있습니다.
 - 구글 원문(Raw) ↔ 교정 결과(Fixed)를 나란히, **바뀐 토막 강조**, 걸린 시간(µs/ms), 몇 곳을 고쳤는지.
 - 실제 STT 오인 프리셋 8개(레포지터리 · 모델 용량 · 선호종 · 앱 이름 · 쿠버네티스 · 깃헙 액션 · 코틀린 컴포즈 · 멀쩡한 문장).
 - 모델 선택: 100KB / 200KB / 1MB / 2MB.
 
 ### 탭 2 · 용량별 시뮬레이터
 - 같은 문장을 **네 크기 모두**에 동시에 넣어 카드로 비교: 정확한 모델 크기(bytes) · 어휘 수 · 추론 시간 · 고친 결과 · 바뀐 곳.
+- **"🎤 구글 음성 입력"** 버튼 — 여기서도 같은 백그라운드 듣기를 켜고 끌 수 있어, 말하는 대로 네 카드가 함께 바뀌는 것을 볼 수 있습니다.
 - **"외부 모델(.kvf) 불러오기"** (`ActivityResultContracts.OpenDocument`) 로 사용자 모델을 불러와 나란히 비교.
 
 ## 빌드
@@ -110,7 +117,7 @@ sh rust/build.sh                 # → app/src/main/jniLibs/arm64-v8a/libkvf.so
 - 추론 시간(데스크톱 x86_64, 문장 5개 × 200회): 100KB **평균 178µs**, 200KB 473µs, 1MB 390µs, 2MB 476µs (짧은 문장은 8~12µs).
 - `assembleRelease` 로 APK 빌드 확인 (arm64-v8a `libkvf.so` 포함, 서명됨).
 - Robolectric 가상 폰에서 화면을 실제로 그려 확인(`app/src/test/.../PreviewTest.kt`) — 컴퓨터용 엔진(`sh rust/build.sh --host`)으로 JNI·교정·화면이 한 번에 돈다:
-  `./gradlew :app:testDebugUnitTest --tests 'com.hsh.kovoicefix.PreviewTest'` → `downloads/ko-voice-fix-1.0.0-비교.png`, `...-시뮬레이터.png`
+  `./gradlew :app:testDebugUnitTest --tests 'com.hsh.kovoicefix.PreviewTest'` → `downloads/ko-voice-fix-1.0.1-비교.png`, `...-듣는중.png`, `...-시뮬레이터.png`
 
 ## 한계
 

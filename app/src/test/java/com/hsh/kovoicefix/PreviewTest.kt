@@ -69,14 +69,40 @@ class PreviewTest {
 
     @Test
     fun compareTab() {
-        render("ko-voice-fix-1.0.0-비교.png") {
+        render("ko-voice-fix-1.0.1-비교.png") {
             KvfTheme { KvfApp(learnPath = "/tmp/kvf-learn-preview.tsv") }
+        }
+    }
+
+    /** 마이크를 누른 뒤(듣는 중) 화면 — 버튼이 붉은 '듣는 중' 상태로 바뀐다 */
+    @Test
+    fun listeningState() {
+        render("ko-voice-fix-1.0.1-듣는중.png") {
+            KvfTheme {
+                androidx.compose.material3.Surface(
+                    modifier = Modifier.fillMaxSize(),
+                    color = androidx.compose.material3.MaterialTheme.colorScheme.background,
+                ) {
+                    CompareTab(
+                        raw = "러스트 LMM 모델로 100kg짜리 만들어줘",
+                        onRawChange = {},
+                        tier = Tier.T100.id,
+                        onTier = {},
+                        learnEpoch = 0,
+                        learnedCount = 0,
+                        listening = true,
+                        onSpeak = {},
+                        onLearned = {},
+                        onClearLearning = {},
+                    )
+                }
+            }
         }
     }
 
     @Test
     fun simulatorTab() {
-        render("ko-voice-fix-1.0.0-시뮬레이터.png") {
+        render("ko-voice-fix-1.0.1-시뮬레이터.png") {
             KvfTheme {
               androidx.compose.material3.Surface(
                 modifier = Modifier.fillMaxSize(),
@@ -87,6 +113,8 @@ class PreviewTest {
                     onRawChange = {},
                     learnEpoch = 0,
                     customModels = emptyList(),
+                    listening = false,
+                    onSpeak = {},
                     onLoadModel = {},
                     onRemoveModel = {},
                 )

@@ -1,8 +1,7 @@
 package com.hsh.kovoicefix
 
-import android.app.Activity
-import android.content.Intent
-import android.speech.RecognizerIntent
+import android.Manifest
+import android.content.pm.PackageManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Column
@@ -17,6 +16,7 @@ import androidx.compose.material3.Tab
 import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -46,14 +46,50 @@ fun KvfApp(learnPath: String) {
     var learnEpoch by remember { mutableIntStateOf(0) }
     var learnedCount by remember { mutableIntStateOf(Engine.learnCount()) }
     var customModels by remember { mutableStateOf<List<CustomModel>>(emptyList()) }
+    var listening by remember { mutableStateOf(false) }
 
-    val speak = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
-        if (result.resultCode == Activity.RESULT_OK) {
-            val heard = result.data
-                ?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)
-                ?.firstOrNull()
-            if (!heard.isNullOrBlank()) raw = heard
+    // 팝업 창 없이 백그라운드에서 듣는다 — 들리는 말이 곧바로 원문(raw)으로 흘러 들어간다
+    val voice = remember {
+        VoiceInput(
+            context = context,
+            onPartial = { heard -> raw = heard },
+            onFinal = { heard -> raw = heard },
+            onState = { on -> listening = on },
+            onError = { msg ->
+                if (msg.isNotBlank()) scope.launch { snackbar.showSnackbar(msg) }
+            },
+        )
+    }
+
+    val micPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) {
+            voice.start()
+        } else {
+            scope.launch {
+                snackbar.showSnackbar("마이크 권한이 없으면 음성 입력을 쓸 수 없습니다 — 아래 칸에 직접 입력하세요")
+            }
         }
+    }
+
+    fun onMic() {
+        if (!voice.available) {
+            scope.launch {
+                snackbar.showSnackbar("이 기기에는 구글 음성 인식이 없습니다 — 아래 칸에 직접 입력하세요")
+            }
+            return
+        }
+        if (voice.running) {
+            voice.finish()
+            return
+        }
+        val granted = context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) ==
+            PackageManager.PERMISSION_GRANTED
+        if (granted) voice.start() else micPermission.launch(Manifest.permission.RECORD_AUDIO)
+    }
+
+    // 화면을 떠나면 듣기를 취소한다
+    DisposableEffect(Unit) {
+        onDispose { voice.stop() }
     }
 
     val openModel = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -77,21 +113,6 @@ fun KvfApp(learnPath: String) {
         }
     }
 
-    fun startSpeech() {
-        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-            putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-            putExtra(RecognizerIntent.EXTRA_LANGUAGE, "ko-KR")
-            putExtra(RecognizerIntent.EXTRA_PROMPT, "말씀하세요 — 구글 음성 입력")
-        }
-        try {
-            speak.launch(intent)
-        } catch (t: Throwable) {
-            scope.launch {
-                snackbar.showSnackbar("이 기기에는 구글 음성 인식이 없습니다 — 아래 칸에 직접 입력하세요")
-            }
-        }
-    }
-
     Scaffold(
         snackbarHost = { SnackbarHost(snackbar) },
     ) { inner ->
@@ -103,9 +124,17 @@ fun KvfApp(learnPath: String) {
                     fontWeight = FontWeight.Bold,
                 )
                 Text(
-                    text = "구글 음성입력(STT) 한국어 사후 교정 · 순수 Rust 엔진",
+                    text = if (listening) {
+                        "🎙️ 듣는 중 — 말하는 대로 교정이 바뀝니다"
+                    } else {
+                        "구글 음성입력(STT) 한국어 사후 교정 · 순수 Rust 엔진"
+                    },
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = if (listening) {
+                        MaterialTheme.colorScheme.primary
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    },
                 )
             }
             TabRow(selectedTabIndex = tab) {
@@ -128,7 +157,8 @@ fun KvfApp(learnPath: String) {
                     onTier = { tierId = it },
                     learnEpoch = learnEpoch,
                     learnedCount = learnedCount,
-                    onSpeak = { startSpeech() },
+                    listening = listening,
+                    onSpeak = { onMic() },
                     onLearned = { learned ->
                         learnEpoch++
                         learnedCount = Engine.learnCount()
@@ -151,6 +181,8 @@ fun KvfApp(learnPath: String) {
                     onRawChange = { raw = it },
                     learnEpoch = learnEpoch,
                     customModels = customModels,
+                    listening = listening,
+                    onSpeak = { onMic() },
                     onLoadModel = { openModel.launch(arrayOf("*/*")) },
                     onRemoveModel = { m ->
                         Engine.freeModel(m.handle)
