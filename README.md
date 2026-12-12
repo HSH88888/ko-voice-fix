@@ -214,7 +214,7 @@ sh rust/build.sh                 # → app/src/main/jniLibs/arm64-v8a/libkvf.so
 - `assembleRelease` 로 APK 빌드 확인 (arm64-v8a `libkvf.so` 포함, 서명됨).
 - Robolectric 가상 폰에서 화면을 실제로 그려 확인(`app/src/test/.../PreviewTest.kt`) — 컴퓨터용 엔진(`sh rust/build.sh --host`)으로 JNI·교정·화면이 한 번에 돈다:
   `./gradlew :app:testDebugUnitTest --tests 'com.hsh.kovoicefix.PreviewTest'` → `downloads/ko-voice-fix-1.1.0-비교.png`, `...-듣는중.png`, `...-시뮬레이터.png`, `...-바뀐낱말.png`
-- 바뀐 낱말 정렬·터치 시험(`DiffAlignTest`, `DiffTapTest`) — 낱말 하나 교체·여러 낱말 교체·원문에 없던 말·**같은 낱말이 두 번 나오는 경우**의 원문 짝과 글자 위치, 그리고 강조된 낱말을 실제로 눌렀을 때 대화상자가 열려 `잘 바꿨어요`/`원래 말이 맞아요`/`직접 고쳐서 기억`(교정이 채워진 칸에서 그대로 기억) 이 그 자리의 원문으로 엔진에 닿는지까지 확인한다 (`./gradlew :app:testDebugUnitTest` → 화면·JNI·두뇌까지 30개 시험).
+- 바뀐 낱말 정렬·터치 시험(`DiffAlignTest`, `DiffTapTest`) — 낱말 하나 교체·여러 낱말 교체·원문에 없던 말·**같은 낱말이 두 번 나오는 경우**의 원문 짝과 글자 위치, 그리고 강조된 낱말을 실제로 눌렀을 때 대화상자가 열려 `잘 바꿨어요`/`원래 말이 맞아요`/`직접 고쳐서 기억`(교정이 채워진 칸에서 그대로 기억) 이 그 자리의 원문으로 엔진에 닿는지까지 확인한다 (`./gradlew :app:testDebugUnitTest` → 화면·JNI·두뇌까지 24개 시험).
 
 ## 한계
 
