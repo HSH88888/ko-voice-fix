@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 마이크 + 교정 체크 -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M54,30c-3.9,0 -7,3.1 -7,7v14c0,3.9 3.1,7 7,7s7,-3.1 7,-7V37c0,-3.9 -3.1,-7 -7,-7z" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M68,50h-3v1c0,6.1 -4.9,11 -11,11s-11,-4.9 -11,-11v-1h-3v1c0,7.4 5.7,13.5 13,14.2V72h5v-6.8c7.3,-0.7 13,-6.8 13,-14.2V50z" />
+    <path
+        android:fillColor="#F2B441"
+        android:pathData="M44,80l4,4 14,-16 -4,-4 -10,11 -4,-4z" />
+</vector>

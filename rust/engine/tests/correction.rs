@@ -1,0 +1,200 @@
+//! 교정 품질 시험 — 실제 구글 음성입력이 틀린 문장, 사전에 없는 말, 자가학습.
+
+use ko_voice_fix::correct;
+use ko_voice_fix::learn::LearnTable;
+use ko_voice_fix::tiers::{self, TIER_100K, TIER_1M, TIER_2M, TIER_200K, TIERS};
+
+fn fix(tier: u16, text: &str) -> String {
+    let model = tiers::builtin(tier).unwrap();
+    let learn = LearnTable::new();
+    correct::fix(&model, &learn, text).text
+}
+
+#[test]
+fn google_stt_typos_are_corrected() {
+    let cases = [
+        ("내 네프릿 레포지트리에 있는 거", "내 레포지터리에 있는 거"),
+        ("러스트 LMM 모델로 100kg짜리 만들어줘", "러스트 LLM 모델로 100KB짜리 만들어줘"),
+        ("K-코어 보이스 픽스", "ko-voice-fix"),
+        ("코 보이스 픽스 빌드 돌려줘", "ko-voice-fix 빌드 돌려줘"),
+        ("깃헙 액션스 워크플로 고쳐줘", "깃헙 액션 워크플로 고쳐줘"),
+        ("쿠버네티스 인그레수 설정 확인해줘", "쿠버네티스 인그레스 설정 확인해줘"),
+        ("그라파나 대쉬보드 열어줘", "그라파나 대시보드 열어줘"),
+        ("프로비져닝 자동화 해줘", "프로비저닝 자동화 해줘"),
+    ];
+    for tier in TIERS {
+        for (raw, want) in cases {
+            assert_eq!(fix(tier, raw), want, "{} 모델: {}", tiers::label(tier), raw);
+        }
+    }
+}
+
+#[test]
+fn deep_phrases_need_the_bigger_models() {
+    // "선호종" 은 긴 꼬리 오인 표기다 — 작은 모델(100·200KB)은 모르고, 1MB·2MB 는 안다
+    let raw = "샘플 사진으로 선호종 만들어 봐";
+    let want = "샘플 사진으로 서너 종 만들어 봐";
+    assert_ne!(fix(TIER_100K, raw), want, "100KB 가 알면 안 됩니다");
+    assert_ne!(fix(TIER_200K, raw), want, "200KB 가 알면 안 됩니다");
+    assert_eq!(fix(TIER_1M, raw), want);
+    assert_eq!(fix(TIER_2M, raw), want);
+}
+
+#[test]
+fn lives_inside_small_model_differ_from_big() {
+    // 작은 모델은 어휘가 적어 긴 꼬리 낱말을 못 고친다 — 큰 모델은 고친다
+    let raw = "옵저버빌리티 대쉬보드에 텔레메트리 스팬 추가해줘";
+    let big = fix(TIER_2M, raw);
+    assert!(big.contains("대시보드"));
+    let small_words = tiers::builtin(TIER_100K).unwrap().info().words;
+    let big_words = tiers::builtin(TIER_2M).unwrap().info().words;
+    assert!(big_words > small_words * 10, "{} vs {}", big_words, small_words);
+}
+
+#[test]
+fn phonetic_typos_are_fixed_without_alias_table() {
+    // 별칭 표에 없는, 소리만 비슷한 오타
+    let cases = [
+        ("네임스패이스 목록 확인해줘", "네임스페이스 목록 확인해줘"),
+        ("레포지트리에 커밋했어", "레포지터리에 커밋했어"),
+        ("코틀린 컴포저 미리보기", "코틀린 컴포즈 미리보기"),
+    ];
+    for (raw, want) in cases {
+        assert_eq!(fix(TIER_2M, raw), want, "{}", raw);
+    }
+}
+
+#[test]
+fn clean_sentences_are_not_touched() {
+    // 교정의 절반은 "멀쩡한 말은 건드리지 않는다" 이다
+    let clean = [
+        "오늘 점심 뭐 먹을까",
+        "내일 오전 열 시에 회의 잡아줘",
+        "이 코드 리뷰 부탁해",
+        "아이폰 배터리가 빨리 닳아",
+        "엄마한테 전화해줘",
+        "레포지터리 만들고 커밋 메시지 정리해줘",
+        "모바일 화면에서 버튼이 안 눌려",
+        "이번 스프린트에 쿠버네티스 설정 자동화 하자",
+        "몸무게 100kg 줄이기",
+        "샘플 사진 세 장 보내줘",
+        "회의는 세 시에 시작합니다",
+        "그 사람은 선생님이에요",
+        "주말에 가족과 여행을 가요",
+        "빌드가 자꾸 실패해서 로그를 봤어",
+        "구글 음성 입력이 자꾸 틀려요",
+    ];
+    for tier in TIERS {
+        for s in clean {
+            assert_eq!(fix(tier, s), s, "{} 모델이 멀쩡한 문장을 건드렸습니다: {}", tiers::label(tier), s);
+        }
+    }
+}
+
+#[test]
+fn unit_rule_requires_it_context() {
+    assert_eq!(fix(TIER_2M, "러스트 모델로 100kg짜리 만들어줘"), "러스트 모델로 100KB짜리 만들어줘");
+    assert_eq!(fix(TIER_2M, "몸무게 100kg 줄이기"), "몸무게 100kg 줄이기");
+    assert_eq!(fix(TIER_2M, "짐이 20kg 나가"), "짐이 20kg 나가");
+}
+
+#[test]
+fn changes_are_reported_with_positions() {
+    let model = tiers::builtin(TIER_2M).unwrap();
+    let learn = LearnTable::new();
+    let out = correct::fix(&model, &learn, "러스트 LMM 모델로 100kg짜리 만들어줘");
+    assert_eq!(out.text, "러스트 LLM 모델로 100KB짜리 만들어줘");
+    assert_eq!(out.changes.len(), 2);
+    assert_eq!(out.changes[0].raw, "LMM");
+    assert_eq!(out.changes[0].fixed, "LLM");
+    assert_eq!(out.changes[1].raw, "100kg짜리");
+    assert_eq!(out.changes[1].fixed, "100KB짜리");
+}
+
+#[test]
+fn self_learning_applies_to_every_tier() {
+    // 모델에 없는 고유명사도 한 번 배우면 모든 크기에서 고쳐진다
+    let mut learn = LearnTable::new();
+    assert_eq!(learn.learn_revision("내 홍보탑 디자인 봐줘", "내 홍보탑 디자인 봐줘"), 0);
+    let mut learn2 = LearnTable::new();
+    learn2.add("홍보탑", "홍보탑Tower");
+    for tier in TIERS {
+        let model = tiers::builtin(tier).unwrap();
+        let out = correct::fix(&model, &learn2, "내 홍보탑 디자인 봐줘");
+        assert_eq!(out.text, "내 홍보탑Tower 디자인 봐줘", "{}", tiers::label(tier));
+    }
+    // 배운 것이 없으면 아무 일도 없다
+    let model = tiers::builtin(TIER_2M).unwrap();
+    assert_eq!(correct::fix(&model, &learn, "내 홍보탑 디자인 봐줘").text, "내 홍보탑 디자인 봐줘");
+}
+
+#[test]
+fn self_learning_survives_save_and_load() {
+    let dir = std::env::temp_dir().join(format!("kvf-test-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("learn.txt");
+    let path = path.to_str().unwrap();
+
+    let mut t = LearnTable::new();
+    t.add("네프릿", "레포지터리");
+    t.add("코보이스픽스", "ko-voice-fix");
+    assert_eq!(t.save(path).unwrap(), 2);
+
+    let mut loaded = LearnTable::new();
+    assert_eq!(loaded.load(path).unwrap(), 2);
+    let model = tiers::builtin(TIER_100K).unwrap();
+    let out = correct::fix(&model, &loaded, "네프릿 정리해줘");
+    assert_eq!(out.text, "레포지터리 정리해줘");
+    std::fs::remove_file(path).ok();
+}
+
+#[test]
+fn learned_correction_beats_model_alias() {
+    // 사용자가 다른 답을 가르치면 그것을 따른다
+    let mut learn = LearnTable::new();
+    learn.add("네프릿", "내 저장소");
+    let model = tiers::builtin(TIER_2M).unwrap();
+    let out = correct::fix(&model, &learn, "네프릿 좀 봐줘");
+    assert_eq!(out.text, "내 저장소 좀 봐줘");
+}
+
+#[test]
+fn latency_is_small() {
+    let text = "이번 스프린트에 쿠버네티스 인그레수 설정이랑 그라파나 대쉬보드 프로비져닝 자동화 하자";
+    for tier in TIERS {
+        let model = tiers::builtin(tier).unwrap();
+        let learn = LearnTable::new();
+        let mut worst = 0u128;
+        for _ in 0..20 {
+            let t0 = std::time::Instant::now();
+            let _ = correct::fix(&model, &learn, text);
+            worst = worst.max(t0.elapsed().as_micros());
+        }
+        assert!(worst < 20_000, "{} 모델이 {}µs 걸렸습니다", tiers::label(tier), worst);
+    }
+}
+
+#[test]
+fn punctuation_and_particles_survive() {
+    // 별칭이 문장부호나 조사를 삼키면 안 된다
+    assert_eq!(
+        fix(TIER_100K, "내 네프릿 레포지트리에 있는 거 푸쉬해줄래?"),
+        "내 레포지터리에 있는 거 푸시해줄래?"
+    );
+    assert_eq!(
+        fix(TIER_100K, "구글 보이스 인풋이 자꾸 틀려서 교정기 만들었어"),
+        "구글 음성 입력이 자꾸 틀려서 교정기 만들었어"
+    );
+    assert_eq!(fix(TIER_100K, "그라파나 대쉬보드에 알림 추가해줘"), "그라파나 대시보드에 알림 추가해줘");
+    assert_eq!(fix(TIER_2M, "선호종은 샘플 사진이야"), "서너 종은 샘플 사진이야");
+}
+
+#[test]
+fn empty_and_odd_input_is_safe() {
+    let model = tiers::builtin(TIER_100K).unwrap();
+    let learn = LearnTable::new();
+    assert_eq!(correct::fix(&model, &learn, "").text, "");
+    assert_eq!(correct::fix(&model, &learn, "   ").text, "");
+    assert_eq!(correct::fix(&model, &learn, "123 456").text, "123 456");
+    assert_eq!(correct::fix(&model, &learn, "🙂 이모지").text, "🙂 이모지");
+}

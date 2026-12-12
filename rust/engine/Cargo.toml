@@ -1,0 +1,17 @@
+[package]
+name = "ko-voice-fix-engine"
+version = "1.0.0"
+edition = "2021"
+description = "ko-voice-fix — 한국어 구글 음성입력(STT) 사후 교정 엔진 (순수 Rust, 외부 크레이트 0개)"
+
+[lib]
+name = "ko_voice_fix"
+crate-type = ["staticlib", "rlib"]
+path = "src/lib.rs"
+
+[features]
+# 기본: 4개 .kvf 모델을 실행 파일 안에 품는다(include_bytes!). 모델 생성기에서는 끈다.
+default = ["bundled"]
+bundled = []
+
+[dependencies]

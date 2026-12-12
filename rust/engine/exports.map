@@ -1,0 +1,8 @@
+/* .so 밖으로 내보낼 이름만 남긴다 (나머지는 숨겨 용량을 줄인다) */
+{
+  global:
+    Java_com_hsh_kovoicefix_NativeVoiceFix_*;
+    kvf_*;
+  local:
+    *;
+};

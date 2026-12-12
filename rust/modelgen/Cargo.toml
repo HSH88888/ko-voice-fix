@@ -1,0 +1,13 @@
+[package]
+name = "kvf-modelgen"
+version = "1.0.0"
+edition = "2021"
+description = "ko-voice-fix .kvf 모델 생성기 — 100KB / 200KB / 1MB / 2MB 어휘·문맥 모델을 만든다"
+
+[[bin]]
+name = "kvf-modelgen"
+path = "src/main.rs"
+
+[dependencies]
+# 모델 형식은 엔진이 유일한 기준이다 (직렬화·역직렬화를 같은 코드로 쓴다)
+ko-voice-fix-engine = { path = "../engine", default-features = false }

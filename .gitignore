@@ -1,0 +1,16 @@
+# Gradle
+.gradle/
+build/
+local.properties
+*.iml
+.idea/
+
+# Rust
+rust/target/
+build-tmp/
+
+# 빌드가 만드는 폰용 엔진 (CI·build.sh 가 만든다)
+app/src/main/jniLibs/
+
+# 로컬 빌드용 cargo 설정 (CI 에서는 HOST_LINKER 환경변수로 넘긴다)
+rust/.cargo/
