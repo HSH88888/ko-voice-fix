@@ -103,23 +103,27 @@ class DiffTapTest {
         assertEquals("아직 아무것도 배우지 않아야 합니다", 0, learned.size)
     }
 
-    /** 두 번째로 나온 같은 낱말을 누르면 그 자리의 원문이 나온다 */
+    /** 두 번째로 나온 바뀐 낱말을 누르면 그 자리의 원문이 나온다 */
     @Test
     fun second_occurrence_carries_its_own_original() {
+        val r = "감사들 남기고 다시 추정되는 낱말입니다"
+        val f = "감사를 남기고 다시 추천하는 낱말입니다"
         rule.setContent {
             KvfTheme {
                 DiffText(
-                    raw = "감사들 남기고 다시 받은들 남겼습니다",
-                    fixed = "감사를 남기고 다시 받은들 남겼습니다",
+                    raw = r,
+                    fixed = f,
                     onLearnWord = { original, correct -> learned += original to correct },
                 )
             }
         }
-        // 줄 맨 앞이 아닌 두 번째 낱말(감사들)은 문장 중간이므로 넓게 훑어 찾는다
-        rule.onNodeWithText("감사를 남기고 다시 받은들 남겼습니다").performTouchInput {
-            click(Offset(20f, 20f))
+        // 두 번째 바뀐 낱말(추천하는)의 첫 글자 근처를 누른다
+        val at = f.indexOf("추천하는") + 1
+        rule.onNodeWithText(f).performTouchInput {
+            click(Offset(width * at.toFloat() / f.length, 20f))
         }
-        rule.onAllNodesWithText("감사들").assertCountEquals(1)
-        assertEquals(emptyList<Pair<String, String>>(), learned)
+
+        rule.onAllNodesWithText("추정되는").assertCountEquals(1)
+        assertEquals("아직 아무것도 배우지 않아야 합니다", 0, learned.size)
     }
 }
