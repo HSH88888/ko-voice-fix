@@ -251,10 +251,16 @@ fn main() {
 
     let mut bigrams: Vec<(String, String, u16)> =
         bigrams.into_iter().map(|((a, b), c)| (a, b, c.min(65_000))).collect();
-    bigrams.sort_by(|a, b| b.2.cmp(&a.2).then_with(|| a.0.cmp(&b.0)));
+    bigrams.sort_by(|a, b| b.2.cmp(&a.2).then_with(|| a.0.cmp(&b.0)).then_with(|| a.1.cmp(&b.1)));
     let mut trigrams: Vec<(String, String, String, u16)> =
         trigrams.into_iter().map(|((a, b, c), n)| (a, b, c, n.min(65_000))).collect();
-    trigrams.sort_by(|a, b| b.3.cmp(&a.3).then_with(|| a.0.cmp(&b.0)));
+    // 같은 횟수일 때도 순서가 늘 같도록 글자까지 견준다 (모델 파일이 결정적으로 나온다)
+    trigrams.sort_by(|a, b| {
+        b.3.cmp(&a.3)
+            .then_with(|| a.0.cmp(&b.0))
+            .then_with(|| a.1.cmp(&b.1))
+            .then_with(|| a.2.cmp(&b.2))
+    });
 
     println!("어휘 후보 {} 개, 바이그램 {} 개, 트라이그램 {} 개", words.len(), bigrams.len(), trigrams.len());
 
