@@ -48,7 +48,8 @@ fun KvfApp(learnPath: String) {
     var customModels by remember { mutableStateOf<List<CustomModel>>(emptyList()) }
     var listening by remember { mutableStateOf(false) }
 
-    // 팝업 창 없이 백그라운드에서 듣는다 — 들리는 말이 곧바로 원문(raw)으로 흘러 들어간다
+    // 팝업 창 없이 백그라운드에서 듣는다 — 들리는 말이 곧바로 원문(raw)으로 흘러 들어간다.
+    // 1.0.3: Stop 을 누를 때까지 계속 듣고, 알아들은 문장은 이어서 쌓인다 (Voice.kt)
     val voice = remember {
         VoiceInput(
             context = context,
@@ -125,7 +126,7 @@ fun KvfApp(learnPath: String) {
                 )
                 Text(
                     text = if (listening) {
-                        "🎙️ 듣는 중 — 말하는 대로 교정이 바뀝니다"
+                        "🎙️ 듣는 중 — 멈출 때까지 계속 듣고, 말한 문장이 이어서 쌓입니다"
                     } else {
                         "구글 음성입력(STT) 한국어 사후 교정 · 순수 Rust 엔진"
                     },

@@ -281,6 +281,149 @@ fn ministry_sentence_survives_even_after_other_learning() {
     }
 }
 
+// ── 1.0.3: 서술어 끝 잠금 ───────────────────────────────────────────────
+
+/// 1.0.2 의 25문장 시험에서 남은 오교정 — 모두 멀쩡한 서술어였다
+const PREDICATE_FALSE_POSITIVES: &[&str] = &[
+    "바랍니다",
+    "많습니다",
+    "조정하겠습니다",
+    "보고한다",
+];
+
+#[test]
+fn predicate_endings_are_left_alone_on_every_tier() {
+    // 바랍니다→빠릅니다, 많습니다→맞습니다, 조정하겠습니다→추천하겠습니다, 보고한다→비교한다
+    for tier in TIERS {
+        for w in PREDICATE_FALSE_POSITIVES {
+            let model = tiers::builtin(tier).unwrap();
+            let learn = LearnTable::new();
+            let out = correct::fix(&model, &learn, w);
+            assert_eq!(out.changes.len(), 0, "{} 모델이 서술어를 바꿨습니다: {:?}", tiers::label(tier), out.changes);
+            assert_eq!(out.text, *w, "{} 모델", tiers::label(tier));
+        }
+    }
+}
+
+#[test]
+fn predicate_sentences_survive_on_every_tier() {
+    // 행정 문서 말투 그대로 — 어떤 크기에서도 한 곳도 바뀌지 않는다
+    let sentences = [
+        "그렇게 하시기 바랍니다",
+        "참석해 주시기 바랍니다",
+        "검토 결과를 보고한다",
+        "일정을 조정하겠습니다",
+        "예산이 많이 부족합니다",
+        "보고서를 제출했습니다",
+        "회의는 세 시에 시작합니다",
+        "담당자에게 전달하겠습니다",
+        "이의가 있으면 알려 주세요",
+        "지침을 준수해야 합니다",
+        "결과를 정리했습니다",
+        "추가 자료를 요청합니다",
+        "그렇게 결정되었습니다",
+        "예산을 배정했습니다",
+        "위 사항을 검토했습니다",
+        "내용을 확인한다",
+        "계획을 수정했다",
+        "보고서를 작성하세요",
+        "일정을 확인하세요",
+        "자료를 보내 주세요",
+        "이렇게 하면 됩니다",
+        "그건 아닙니다",
+        "먼저 가겠습니다",
+        "많이 먹어요",
+        "내일 봐요",
+    ];
+    for tier in TIERS {
+        for s in sentences {
+            let model = tiers::builtin(tier).unwrap();
+            let learn = LearnTable::new();
+            let out = correct::fix(&model, &learn, s);
+            assert_eq!(out.changes.len(), 0, "{} 모델이 바꿨습니다: {:?}", tiers::label(tier), out.changes);
+        }
+    }
+}
+
+#[test]
+fn learning_still_beats_the_predicate_lock() {
+    // 사용자가 "부작드립니다 는 부탁드립니다" 라고 가르치면 서술어라도 고친다
+    let mut learn = LearnTable::new();
+    learn.add("부작드립니다", "부탁드립니다");
+    for tier in TIERS {
+        let model = tiers::builtin(tier).unwrap();
+        assert_eq!(
+            correct::fix(&model, &learn, "확인 후 회신 부작드립니다").text,
+            "확인 후 회신 부탁드립니다",
+            "{} 모델",
+            tiers::label(tier)
+        );
+    }
+}
+
+#[test]
+fn confusion_alias_still_beats_the_predicate_lock() {
+    // 별칭 표에 있는 오인 표기는 서술어 꼴이어도 고친다
+    use ko_voice_fix::model::{Alias, ModelSpec, Word};
+    let spec = ModelSpec {
+        name: "pred".into(),
+        tier: 0,
+        words: vec![Word { text: "보고서".into(), freq: 9000, flags: 0 }],
+        aliases: vec![Alias {
+            from: "보고합니당".into(),
+            to: "보고합니다".into(),
+            weight: 9000,
+        }],
+        bigrams: vec![],
+        trigrams: vec![],
+        reserve: 0,
+        include_phonemes: false,
+    };
+    let model = Model::from_bytes(&spec.to_bytes()).expect("시험용 모델");
+    let learn = LearnTable::new();
+    assert_eq!(
+        correct::fix(&model, &learn, "결과를 보고합니당").text,
+        "결과를 보고합니다"
+    );
+}
+
+#[test]
+fn exact_context_can_still_unlock_a_predicate() {
+    // 소리가 거의 같고(0.92 이상) 문맥이 실제로 그 짝을 쓴 적이 있으면 바꾼다
+    use ko_voice_fix::model::{token_hash, ModelSpec, Word};
+    let spec = ModelSpec {
+        name: "pred-ctx".into(),
+        tier: 0,
+        words: vec![Word { text: "보관한다".into(), freq: 2000, flags: 0 }],
+        aliases: vec![],
+        bigrams: vec![(token_hash("검토"), token_hash("보관한다"), 3)],
+        trigrams: vec![],
+        reserve: 0,
+        include_phonemes: false,
+    };
+    let model = Model::from_bytes(&spec.to_bytes()).expect("시험용 모델");
+    let learn = LearnTable::new();
+    // 보고한다 → 보관한다 (소리 0.940), 앞말 "검토" 와 함께 쓰인 적이 있다
+    assert_eq!(correct::fix(&model, &learn, "검토 보고한다").text, "검토 보관한다");
+    // 문맥이 없는 자리에서는 잠긴다
+    assert_eq!(correct::fix(&model, &learn, "그냥 보고한다").text, "그냥 보고한다");
+}
+
+#[test]
+fn predicate_lock_does_not_stop_domain_corrections() {
+    // 서술어 잠금이 IT 오인 표기 교정을 막지 않는다
+    let model = tiers::builtin(TIER_2M).unwrap();
+    let learn = LearnTable::new();
+    assert_eq!(
+        correct::fix(&model, &learn, "러스트 LMM 모델로 100kg짜리 만들어줘").text,
+        "러스트 LLM 모델로 100KB짜리 만들어줘"
+    );
+    assert_eq!(
+        correct::fix(&model, &learn, "내 네프릿 레포지트리에 있는 거").text,
+        "내 레포지터리에 있는 거"
+    );
+}
+
 // ── 1.0.2: 문맥 가중 ───────────────────────────────────────────────────────
 
 #[test]

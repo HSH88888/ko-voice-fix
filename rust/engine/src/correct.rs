@@ -38,6 +38,8 @@ const MIN_SIM_LONG_OOV: f32 = 0.88;
 const MIN_SIM_SHORT: f32 = 0.90;
 /// 문맥이 "단단하다"고 볼 바이그램 최소 횟수
 const STRONG_BIGRAM: u16 = 2;
+/// 서술어 끝으로 끝나는 낱말 — 이만큼 소리가 비슷하고 문맥이 정확히 받쳐 줄 때만 바꾼다
+const MIN_SIM_PREDICATE: f32 = 0.92;
 
 // 점수 가중치 — 문맥의 몫을 1.0.1(0.14)보다 크게 키워, 흔하다는 이유만으로
 // 문맥에 안 맞는 후보가 이기지 못하게 한다.
@@ -134,6 +136,39 @@ fn strong_context(model: &Model, cand: &str, prev: Option<&str>, next: Option<&s
 
 /// 흔한 활용 꼴(조사·어미가 붙은 꼴)로 끝나는가 — 이런 말은 서로를 쉽게 밀어낸다
 const COMMON_INFLECTION_TAILS: &[&str] = &["은", "는", "을", "이", "가", "에", "로", "고", "며", "서"];
+
+/// 서술어(동사·형용사)가 문장을 맺는 흔한 꼴 — 긴 것부터.
+///
+/// 멀쩡한 서술어는 소리만으로 흔한 사전 낱말과 쉽게 뒤바뀐다
+/// (바랍니다→빠릅니다, 많습니다→맞습니다, 조정하겠습니다→추천하겠습니다,
+/// 보고한다→비교한다). 이런 꼴로 끝나는 말은 배운 것·별칭이 아니면 손대지 않는다.
+const PREDICATE_TAILS: &[&str] = &[
+    "습니다", "ㅂ니다", "니다", "세요", "어요", "아요", "한다", "된다", "했다",
+];
+
+/// 서술어가 문장을 맺는 꼴로 끝나는가 (줄기까지 있어야 한다 — "합니다" 는 되고 "니다" 는 안 된다)
+fn predicate_tail(core: &str) -> Option<&'static str> {
+    PREDICATE_TAILS
+        .iter()
+        .copied()
+        .find(|t| core.len() > t.len() && core.ends_with(t))
+}
+
+/// 문맥이 이 후보를 정확히 받쳐 주는가 — 실제로 함께 쓰인 적이 있는가(0보다 큼).
+///
+/// 서술어 끝 잠금의 유일한 문: 소리가 거의 같고(0.92 이상) 문맥이 실제로 이 짝을
+/// 쓴 적이 있을 때만 바꾼다.
+fn exact_context(model: &Model, cand: &str, prev: Option<&str>, next: Option<&str>) -> bool {
+    match (prev, next) {
+        (Some(p), Some(n)) => {
+            model.trigram_count(p, cand, n) > 0
+                || (model.bigram_count(p, cand) > 0 && model.bigram_count(cand, n) > 0)
+        }
+        (Some(p), None) => model.bigram_count(p, cand) > 0,
+        (None, Some(n)) => model.bigram_count(cand, n) > 0,
+        (None, None) => false,
+    }
+}
 
 fn ends_with_common_inflection(core: &str) -> bool {
     COMMON_INFLECTION_TAILS.iter().any(|t| core.len() > t.len() && core.ends_with(t))
@@ -398,6 +433,10 @@ fn fix_token(
         }
     }
 
+    // 3c) 서술어가 문장을 맺는 꼴 — 사전에 없는 멀쩡한 서술어다. 배운 것·별칭은 위에서
+    // 이미 처리됐으니, 여기서부터는 소리만 비슷해서는 건드리지 않는다 (1.0.3)
+    let predicate = predicate_tail(core).is_some();
+
     // 4) 소리 후보 — 한 글자짜리는 건드리지 않는다 (거/걸/켜 같은 흔한 말이 서로를 밀어낸다)
     let syl = hangul::syllable_count(core);
     if syl < 2 {
@@ -405,6 +444,12 @@ fn fix_token(
     }
     let cand = best_candidate(model, core, prev, next)?;
     let w = model.word(cand.id);
+    // 서술어 끝 잠금 — 소리가 거의 같고 문맥이 실제로 이 짝을 쓴 적이 있을 때만 통과
+    if predicate
+        && !(cand.sim >= MIN_SIM_PREDICATE && exact_context(model, &w.text, prev, next))
+    {
+        return None;
+    }
     // 사전에 없던 말을 바꿀 때는 훨씬 조심한다 — 멀쩡한 낱말을 사전 단어로 끌어들이지 않도록.
     if cand.sim < MIN_SIM || cand.sim < 0.82 {
         return None;

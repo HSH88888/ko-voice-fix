@@ -180,9 +180,9 @@ fun CompareTab(
                 ) { Text(if (listening) "🎙️ 듣는 중... (누르면 중지)" else "🎤 구글 음성 입력 (ko-KR)") }
                 Text(
                     if (listening) {
-                        "듣는 중 — 말하는 대로 원문과 교정이 바로바로 바뀝니다 (팝업 없음)"
+                        "듣는 중 — 멈출 때까지 계속 듣고, 말한 문장이 이어서 쌓입니다 (팝업 없음)"
                     } else {
-                        "마이크를 누르면 팝업 없이 바로 듣습니다 · 다시 누르면 멈춥니다 · 인식 앱이 없으면 아래 칸에 직접 입력하세요"
+                        "마이크를 누르면 팝업 없이 바로 듣습니다 · ⏹ 를 누를 때까지 계속 듣습니다 · 인식 앱이 없으면 아래 칸에 직접 입력하세요"
                     },
                     style = MaterialTheme.typography.labelSmall,
                     color = if (listening) {
@@ -397,7 +397,7 @@ fun SimulatorTab(
                 }
                 if (listening) {
                     Text(
-                        "듣는 중 — 말하는 대로 네 가지 크기의 교정이 바로바로 바뀝니다 (팝업 없음)",
+                        "듣는 중 — 멈출 때까지 계속 듣고, 네 가지 크기의 교정이 바로바로 바뀝니다 (팝업 없음)",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.error,
                     )
