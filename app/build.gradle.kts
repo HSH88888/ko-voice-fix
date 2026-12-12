@@ -12,8 +12,8 @@ android {
         applicationId = "com.hsh.kovoicefix"
         minSdk = 26
         targetSdk = 34
-        versionCode = 4
-        versionName = "1.0.3"
+        versionCode = 5
+        versionName = "1.0.4"
         resourceConfigurations += listOf("ko", "en")
         // 교정 엔진(.so)은 폰(arm64)에만 싣는다
         ndk { abiFilters += listOf("arm64-v8a") }
@@ -88,5 +88,6 @@ dependencies {
     testImplementation("androidx.test.ext:junit:1.2.1")
     testImplementation("org.robolectric:robolectric:4.13")
     testImplementation("androidx.compose.ui:ui-test-junit4")
-    testImplementation("androidx.compose.ui:ui-test-manifest")
+    // Robolectric 화면 시험이 쓰는 빈 ComponentActivity — debug 변형의 manifest 에만 들어간다
+    debugImplementation("androidx.compose.ui:ui-test-manifest")
 }

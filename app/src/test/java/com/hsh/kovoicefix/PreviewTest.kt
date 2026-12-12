@@ -6,8 +6,10 @@ import android.os.Looper
 import android.view.View
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.ComposeView
+import androidx.compose.ui.unit.dp
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -69,7 +71,7 @@ class PreviewTest {
 
     @Test
     fun compareTab() {
-        render("ko-voice-fix-1.0.3-비교.png") {
+        render("ko-voice-fix-1.0.4-비교.png") {
             KvfTheme { KvfApp(learnPath = "/tmp/kvf-learn-preview.tsv") }
         }
     }
@@ -77,7 +79,7 @@ class PreviewTest {
     /** 마이크를 누른 뒤(듣는 중) 화면 — 버튼이 붉은 '듣는 중' 상태로 바뀐다 */
     @Test
     fun listeningState() {
-        render("ko-voice-fix-1.0.3-듣는중.png") {
+        render("ko-voice-fix-1.0.4-듣는중.png") {
             KvfTheme {
                 androidx.compose.material3.Surface(
                     modifier = Modifier.fillMaxSize(),
@@ -94,7 +96,32 @@ class PreviewTest {
                         onSpeak = {},
                         onLearned = {},
                         onClearLearning = {},
+                        onLearnWord = { _, _ -> },
+                        onKeepWord = { },
                     )
+                }
+            }
+        }
+    }
+
+    /** 바뀐 낱말을 눌렀을 때 뜨는 대화상자 내용 — 원문·교정과 "다음엔 어떻게 할까요?" 세 가지 */
+    @Test
+    fun changedWordDialog() {
+        render("ko-voice-fix-1.0.4-바뀐낱말.png") {
+            KvfTheme {
+                androidx.compose.material3.Surface(
+                    modifier = Modifier.fillMaxSize(),
+                    color = androidx.compose.material3.MaterialTheme.colorScheme.background,
+                ) {
+                    androidx.compose.foundation.layout.Column(
+                        modifier = Modifier.padding(16.dp),
+                    ) {
+                        WordFeedbackContent(
+                            change = DiffChange(original = "감사들", fixed = "감사를"),
+                            onLearn = { _, _ -> },
+                            onKeep = { },
+                        )
+                    }
                 }
             }
         }
@@ -102,7 +129,7 @@ class PreviewTest {
 
     @Test
     fun simulatorTab() {
-        render("ko-voice-fix-1.0.3-시뮬레이터.png") {
+        render("ko-voice-fix-1.0.4-시뮬레이터.png") {
             KvfTheme {
               androidx.compose.material3.Surface(
                 modifier = Modifier.fillMaxSize(),
@@ -117,6 +144,8 @@ class PreviewTest {
                     onSpeak = {},
                     onLoadModel = {},
                     onRemoveModel = {},
+                    onLearnWord = { _, _ -> },
+                    onKeepWord = { },
                 )
               }
             }

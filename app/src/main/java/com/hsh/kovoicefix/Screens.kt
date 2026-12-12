@@ -98,6 +98,8 @@ fun TextCard(
     raw: String,
     highlightDiff: Boolean,
     container: Color,
+    onLearnWord: ((original: String, correct: String) -> Unit)? = null,
+    onKeepWord: ((original: String) -> Unit)? = null,
 ) {
     Card(
         colors = CardDefaults.cardColors(containerColor = container),
@@ -111,7 +113,12 @@ fun TextCard(
             )
             Spacer(Modifier.height(6.dp))
             if (highlightDiff) {
-                DiffText(raw = raw, fixed = text)
+                DiffText(
+                    raw = raw,
+                    fixed = text,
+                    onLearnWord = onLearnWord,
+                    onKeepWord = onKeepWord,
+                )
             } else {
                 Text(text = text.ifBlank { "(비어 있음)" }, style = MaterialTheme.typography.bodyLarge)
             }
@@ -131,6 +138,8 @@ fun CompareTab(
     onSpeak: () -> Unit,
     onLearned: (Int) -> Unit,
     onClearLearning: () -> Unit,
+    onLearnWord: (original: String, correct: String) -> Unit = { _, _ -> },
+    onKeepWord: (original: String) -> Unit = {},
 ) {
     // 처음 한 번은 JIT·모델 색인 때문에 느리다 — 한 번 데운 뒤의 시간을 보여 준다
     val result = remember(raw, tier, learnEpoch) {
@@ -232,6 +241,8 @@ fun CompareTab(
                 raw = raw,
                 highlightDiff = true,
                 container = MaterialTheme.colorScheme.surface,
+                onLearnWord = onLearnWord,
+                onKeepWord = onKeepWord,
             )
         }
 
@@ -347,6 +358,8 @@ fun SimulatorTab(
     onSpeak: () -> Unit,
     onLoadModel: () -> Unit,
     onRemoveModel: (CustomModel) -> Unit,
+    onLearnWord: (original: String, correct: String) -> Unit = { _, _ -> },
+    onKeepWord: (original: String) -> Unit = {},
 ) {
     val results = remember(raw, learnEpoch) {
         Tier.entries.associateWith { t ->
@@ -419,6 +432,8 @@ fun SimulatorTab(
                 result = results[t],
                 raw = raw,
                 accent = MaterialTheme.colorScheme.primary,
+                onLearnWord = onLearnWord,
+                onKeepWord = onKeepWord,
             )
         }
 
@@ -433,6 +448,8 @@ fun SimulatorTab(
                         result = res,
                         raw = raw,
                         accent = MaterialTheme.colorScheme.tertiary,
+                        onLearnWord = onLearnWord,
+                        onKeepWord = onKeepWord,
                     )
                     TextButton(onClick = { onRemoveModel(m) }) { Text("이 모델 빼기") }
                 }
@@ -456,6 +473,8 @@ private fun TierCard(
     result: FixResult?,
     raw: String,
     accent: Color,
+    onLearnWord: ((original: String, correct: String) -> Unit)? = null,
+    onKeepWord: ((original: String) -> Unit)? = null,
 ) {
     Card(
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
@@ -486,7 +505,13 @@ private fun TierCard(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 } else {
-                    DiffText(raw = raw, fixed = result.text, highlight = accent)
+                    DiffText(
+                        raw = raw,
+                        fixed = result.text,
+                        highlight = accent,
+                        onLearnWord = onLearnWord,
+                        onKeepWord = onKeepWord,
+                    )
                 }
             }
         }

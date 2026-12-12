@@ -114,6 +114,39 @@ fun KvfApp(learnPath: String) {
         }
     }
 
+    // 바뀐 낱말을 눌렀을 때 고른 답 — 학습 표에 남기고 모든 크기에 바로 적용한다
+    fun learnWord(original: String, correct: String) {
+        val learned = Engine.learn(original, correct)
+        learnEpoch++
+        learnedCount = Engine.learnCount()
+        Engine.saveLearning(learnPath)
+        scope.launch {
+            snackbar.showSnackbar(
+                if (learned) {
+                    "‘$original’ → ‘$correct’ 로 배웠습니다 — 모든 크기에 똑같이 적용됩니다"
+                } else {
+                    "‘$original’ 은(는) 이미 다르게 배워 두었습니다 — 배운 것 ${Engine.learnCount()}개"
+                }
+            )
+        }
+    }
+
+    fun keepWord(original: String) {
+        val learned = Engine.keepWord(original)
+        learnEpoch++
+        learnedCount = Engine.learnCount()
+        Engine.saveLearning(learnPath)
+        scope.launch {
+            snackbar.showSnackbar(
+                if (learned) {
+                    "‘$original’ 은(는) 앞으로 건드리지 않도록 배웠습니다"
+                } else {
+                    "‘$original’ 은(는) 이미 건드리지 않도록 배워 두었습니다 — 배운 것 ${Engine.learnCount()}개"
+                }
+            )
+        }
+    }
+
     Scaffold(
         snackbarHost = { SnackbarHost(snackbar) },
     ) { inner ->
@@ -175,6 +208,8 @@ fun KvfApp(learnPath: String) {
                         learnedCount = Engine.learnCount()
                         scope.launch { snackbar.showSnackbar("배운 것을 지웠습니다") }
                     },
+                    onLearnWord = { original, correct -> learnWord(original, correct) },
+                    onKeepWord = { original -> keepWord(original) },
                 )
             } else {
                 SimulatorTab(
@@ -189,6 +224,8 @@ fun KvfApp(learnPath: String) {
                         Engine.freeModel(m.handle)
                         customModels = customModels.filterNot { it.handle == m.handle }
                     },
+                    onLearnWord = { original, correct -> learnWord(original, correct) },
+                    onKeepWord = { original -> keepWord(original) },
                 )
             }
         }
