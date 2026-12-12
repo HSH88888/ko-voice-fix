@@ -49,6 +49,22 @@ android {
 
     buildFeatures { compose = true }
 
+    testOptions {
+        unitTests.isIncludeAndroidResources = true
+        unitTests.all {
+            it.maxParallelForks = 1
+            it.jvmArgs("-XX:ActiveProcessorCount=1", "-XX:MaxMetaspaceSize=384m", "-Xmx1100m")
+            System.getenv("HOME")?.let { h -> it.systemProperty("user.home", h) }
+            it.maxHeapSize = "2g"
+            // 컴퓨터용 엔진(rust/build.sh --host) — 화면 시험이 JNI 다리를 그대로 지난다
+            it.systemProperty("java.library.path", file("$rootDir/build/host-lib").absolutePath)
+            // Robolectric 이 받는 안드로이드 jar(100MB+)와 임시 파일은 넉넉한 곳에 둔다
+            val tmp = file("$rootDir/build/tmp-test").apply { mkdirs() }
+            it.systemProperty("java.io.tmpdir", tmp.absolutePath)
+            it.systemProperty("robolectric.dependency.dir", file("$rootDir/build/robolectric").apply { mkdirs() }.absolutePath)
+        }
+    }
+
     packaging {
         // 이미 압축된 모델(.kvf)은 그대로 넣는다
         resources.excludes += setOf("META-INF/*.kotlin_module")
@@ -66,4 +82,11 @@ dependencies {
     implementation("androidx.compose.foundation:foundation")
     implementation("androidx.compose.material3:material3")
     debugImplementation("androidx.compose.ui:ui-tooling")
+
+    testImplementation(bom)
+    testImplementation("junit:junit:4.13.2")
+    testImplementation("androidx.test.ext:junit:1.2.1")
+    testImplementation("org.robolectric:robolectric:4.13")
+    testImplementation("androidx.compose.ui:ui-test-junit4")
+    testImplementation("androidx.compose.ui:ui-test-manifest")
 }

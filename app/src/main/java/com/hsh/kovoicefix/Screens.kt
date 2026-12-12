@@ -72,7 +72,7 @@ fun ModelPicker(selected: Int, onSelect: (Int) -> Unit) {
         val info = remember(selected) { Engine.info(selected) }
         Text(
             text = info?.let {
-                "${it.name} · ${it.sizeText} (${it.bytes} bytes) · 어휘 ${it.words} · 별칭 ${it.aliases} · 바이그램 ${it.bigrams}"
+                "정확한 크기 ${it.bytes.comma()} bytes (${it.sizeText}) · 어휘 ${it.words.comma()} · 별칭 ${it.aliases} · 바이그램 ${it.bigrams.comma()}"
             } ?: "모델 정보를 읽을 수 없습니다",
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -130,7 +130,11 @@ fun CompareTab(
     onLearned: (Int) -> Unit,
     onClearLearning: () -> Unit,
 ) {
-    val result = remember(raw, tier, learnEpoch) { Engine.fix(tier, raw) }
+    // 처음 한 번은 JIT·모델 색인 때문에 느리다 — 한 번 데운 뒤의 시간을 보여 준다
+    val result = remember(raw, tier, learnEpoch) {
+        Engine.fix(tier, raw)
+        Engine.fix(tier, raw)
+    }
     var showLearn by remember { mutableStateOf(false) }
 
     if (!Engine.available) {
@@ -220,7 +224,7 @@ fun CompareTab(
                 result?.let {
                     InfoChip("${formatMicros(it.micros)}")
                     InfoChip("${it.changes}곳 수정")
-                    InfoChip("${Tier.byId(tier).label} · ${formatBytes(it.bytes)}")
+                    InfoChip("${Tier.byId(tier).label} · ${it.bytes.comma()} bytes")
                 }
                 if (result == null) InfoChip("엔진 오류", MaterialTheme.colorScheme.error)
             }
@@ -318,7 +322,10 @@ fun SimulatorTab(
     onRemoveModel: (CustomModel) -> Unit,
 ) {
     val results = remember(raw, learnEpoch) {
-        Tier.entries.associateWith { t -> Engine.fix(t.id, raw) }
+        Tier.entries.associateWith { t ->
+            Engine.fix(t.id, raw) // 워밍업
+            Engine.fix(t.id, raw)
+        }
     }
     val infos = remember { Tier.entries.associateWith { t -> Engine.info(t.id) } }
 
@@ -409,7 +416,7 @@ private fun TierCard(
         Column(Modifier.padding(14.dp)) {
             Text(title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
             Text(
-                info?.let { "정확한 크기 ${it.bytes} bytes (${it.sizeText}) · 어휘 ${it.words} · 별칭 ${it.aliases}" }
+                info?.let { "정확한 크기 ${it.bytes.comma()} bytes (${it.sizeText}) · 어휘 ${it.words.comma()} · 별칭 ${it.aliases}" }
                     ?: "정보 없음",
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,

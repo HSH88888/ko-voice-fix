@@ -35,6 +35,8 @@ enum class Tier(val id: Int, val label: String, val hint: String) {
     }
 }
 
+fun Int.comma(): String = String.format("%,d", this)
+
 fun formatBytes(bytes: Int): String = when {
     bytes >= 1024 * 1024 -> String.format("%.2f MB", bytes / 1048576.0)
     bytes >= 1024 -> String.format("%.1f KB", bytes / 1024.0)

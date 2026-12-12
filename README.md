@@ -109,6 +109,8 @@ sh rust/build.sh                 # → app/src/main/jniLibs/arm64-v8a/libkvf.so
 - `cargo test` — **37개 시험 통과**: 4개 모델의 정확한 바이트 크기, 외부 `.kvf` 불러오기, 깨진 파일 거부, 실제 구글 STT 오인 문장, 소리만 비슷한 오타, **멀쩡한 문장 15개 × 4모델 무변경**, 자가학습(저장/불러오기 포함), 추론 시간.
 - 추론 시간(데스크톱 x86_64, 문장 5개 × 200회): 100KB **평균 178µs**, 200KB 473µs, 1MB 390µs, 2MB 476µs (짧은 문장은 8~12µs).
 - `assembleRelease` 로 APK 빌드 확인 (arm64-v8a `libkvf.so` 포함, 서명됨).
+- Robolectric 가상 폰에서 화면을 실제로 그려 확인(`app/src/test/.../PreviewTest.kt`) — 컴퓨터용 엔진(`sh rust/build.sh --host`)으로 JNI·교정·화면이 한 번에 돈다:
+  `./gradlew :app:testDebugUnitTest --tests 'com.hsh.kovoicefix.PreviewTest'` → `downloads/ko-voice-fix-1.0.0-비교.png`, `...-시뮬레이터.png`
 
 ## 한계
 
