@@ -153,7 +153,9 @@ fn main() {
     let phrases = read_banded("phrases.txt");
     let sentences = read_plain("sentences.txt");
     let aliases_core = read_aliases("aliases.txt", 900);
+    let aliases_mid = read_aliases("aliases_mid.txt", 850);
     let aliases_deep = read_aliases("aliases_deep.txt", 800);
+    let aliases_max = read_aliases("aliases_max.txt", 750);
 
     // ── 어휘 ────────────────────────────────────────────────────────────────
     let mut pool = Pool::new();
@@ -275,8 +277,14 @@ fn main() {
             _ => "2MB",
         });
         let mut aliases = aliases_core.clone();
+        if tier >= 2 {
+            aliases.extend(aliases_mid.clone());
+        }
         if tier >= 3 {
             aliases.extend(aliases_deep.clone());
+        }
+        if tier >= 4 {
+            aliases.extend(aliases_max.clone());
         }
         let mut spec = ModelSpec {
             name,

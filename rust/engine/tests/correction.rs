@@ -41,6 +41,15 @@ fn deep_phrases_need_the_bigger_models() {
 }
 
 #[test]
+fn each_tier_adds_capability() {
+    // 용량을 키울수록 아는 오인 표기가 늘어난다: 100KB → 200KB → 1MB → 2MB
+    assert_eq!(fix(TIER_100K, "리팩토링 좀 해줘"), "리팩토링 좀 해줘");
+    assert_eq!(fix(TIER_200K, "리팩토링 좀 해줘"), "리팩터링 좀 해줘");
+    assert_eq!(fix(TIER_200K, "시멘틱 버전 올려줘"), "시멘틱 버전 올려줘");
+    assert_eq!(fix(TIER_2M, "시멘틱 버전 올려줘"), "시맨틱 버전 올려줘");
+}
+
+#[test]
 fn lives_inside_small_model_differ_from_big() {
     // 작은 모델은 어휘가 적어 긴 꼬리 낱말을 못 고친다 — 큰 모델은 고친다
     let raw = "옵저버빌리티 대쉬보드에 텔레메트리 스팬 추가해줘";
