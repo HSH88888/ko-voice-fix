@@ -2,12 +2,42 @@
 
 use ko_voice_fix::correct;
 use ko_voice_fix::learn::LearnTable;
+use ko_voice_fix::model::Model;
+use ko_voice_fix::phonetic;
 use ko_voice_fix::tiers::{self, TIER_100K, TIER_1M, TIER_2M, TIER_200K, TIERS};
+
+/// 사용자가 실제로 겪은 문장 — 1.0.1 은 여기서 `물자→문자`, `받은→버튼` 두 곳을 망쳤다.
+const REAL_WORLD_SENTENCE: &str = "적극 행정 면책 신청 안내 국방부 주관 화생방 장비 물자 등 운영실태 감사를 받은 공무원 등에 감사 과정에서 지적된 사안 중 아래에 적극적 행정 면책 기준에 해당한다고 판단되는 사항";
 
 fn fix(tier: u16, text: &str) -> String {
     let model = tiers::builtin(tier).unwrap();
     let learn = LearnTable::new();
     correct::fix(&model, &learn, text).text
+}
+
+/// 시험용 작은 모델 — 문맥(바이그램·트라이그램)이 후보 선택을 바꾸는지 보기 위한 것
+fn context_model(
+    bigrams: Vec<(u32, u32, u16)>,
+    trigrams: Vec<(u32, u32, u32, u16)>,
+) -> Model {
+    use ko_voice_fix::model::{ModelSpec, Word};
+    let spec = ModelSpec {
+        name: "ctx".into(),
+        tier: 0,
+        words: vec![
+            // 소리가 똑같이 비슷한 두 후보 — 하나는 아주 흔하고, 하나는 문맥에 맞는다
+            Word { text: "보고서".into(), freq: 9000, flags: 0 },
+            Word { text: "보고사".into(), freq: 900, flags: 0 },
+            Word { text: "검토".into(), freq: 3000, flags: 0 },
+            Word { text: "제출".into(), freq: 3000, flags: 0 },
+        ],
+        aliases: vec![],
+        bigrams,
+        trigrams,
+        reserve: 0,
+        include_phonemes: false,
+    };
+    Model::from_bytes(&spec.to_bytes()).expect("시험용 모델")
 }
 
 #[test]
@@ -206,4 +236,155 @@ fn empty_and_odd_input_is_safe() {
     assert_eq!(correct::fix(&model, &learn, "   ").text, "");
     assert_eq!(correct::fix(&model, &learn, "123 456").text, "123 456");
     assert_eq!(correct::fix(&model, &learn, "🙂 이모지").text, "🙂 이모지");
+}
+
+// ── 1.0.2: 과교정 잠금 ─────────────────────────────────────────────────────
+
+#[test]
+fn real_world_sentence_is_left_untouched_on_every_tier() {
+    // 1.0.1: 물자→문자, 받은→버튼. 1.0.2: 한 곳도 바뀌지 않아야 한다.
+    for tier in TIERS {
+        let model = tiers::builtin(tier).unwrap();
+        let learn = LearnTable::new();
+        let out = correct::fix(&model, &learn, REAL_WORLD_SENTENCE);
+        assert_eq!(out.changes.len(), 0, "{} 모델이 바꿨습니다: {:?}", tiers::label(tier), out.changes);
+        assert_eq!(out.text, REAL_WORLD_SENTENCE, "{} 모델", tiers::label(tier));
+    }
+}
+
+#[test]
+fn short_words_are_not_hijacked_by_common_dictionary_words() {
+    // 1~2음절 낱말은 배운 것·별칭·아주 단단한 문맥이 아니면 건드리지 않는다
+    let pairs = [
+        "화생방 장비 물자 등 운영실태",
+        "감사를 받은 공무원 등에",
+        "문자 메시지로 안내를 받은 분들",
+        "장비 목록과 물자 현황",
+    ];
+    for tier in TIERS {
+        for s in pairs {
+            assert_eq!(fix(tier, s), s, "{} 모델: {}", tiers::label(tier), s);
+        }
+    }
+}
+
+#[test]
+fn ministry_sentence_survives_even_after_other_learning() {
+    // 다른 낱말을 배운 뒤에도 이 문장은 그대로다
+    let mut learn = LearnTable::new();
+    learn.add("네프릿", "레포지터리");
+    learn.keep_word("물자");
+    for tier in TIERS {
+        let model = tiers::builtin(tier).unwrap();
+        let out = correct::fix(&model, &learn, REAL_WORLD_SENTENCE);
+        assert_eq!(out.changes.len(), 0, "{} 모델: {:?}", tiers::label(tier), out.changes);
+    }
+}
+
+// ── 1.0.2: 문맥 가중 ───────────────────────────────────────────────────────
+
+#[test]
+fn context_picks_the_fitting_word_over_a_more_frequent_one() {
+    use ko_voice_fix::model::token_hash;
+    // 보고수 → 두 후보의 소리 비슷함은 같다(0.833). 흔한 쪽은 "보고서"(9000),
+    // 문맥에 맞는 쪽은 "보고사"(900). 문맥이 이겨야 한다.
+    let model = context_model(
+        vec![
+            (token_hash("검토"), token_hash("보고사"), 3),
+            (token_hash("보고사"), token_hash("제출"), 3),
+        ],
+        vec![],
+    );
+    let learn = LearnTable::new();
+    let out = correct::fix(&model, &learn, "검토 보고수 제출");
+    assert_eq!(out.text, "검토 보고사 제출", "문맥에 맞는 후보가 이겨야 합니다: {:?}", out.changes);
+    // 문맥이 없으면 소리가 더 비슷하고 흔한 쪽(보고서)이 이긴다 — 문맥이 선택을 바꿔 놓았다
+    assert_eq!(correct::fix(&model, &learn, "그냥 보고수").text, "그냥 보고서");
+}
+
+#[test]
+fn trigram_context_also_counts() {
+    use ko_voice_fix::model::token_hash;
+    let model = context_model(
+        vec![],
+        vec![(token_hash("검토"), token_hash("보고사"), token_hash("제출"), 2)],
+    );
+    let learn = LearnTable::new();
+    let out = correct::fix(&model, &learn, "검토 보고수 제출");
+    assert_eq!(out.text, "검토 보고사 제출", "트라이그램만으로도 문맥이 서야 합니다: {:?}", out.changes);
+}
+
+// ── 1.0.2: "그대로 두기" 자가학습 ──────────────────────────────────────────
+
+#[test]
+fn restoring_a_word_the_engine_changed_teaches_keep() {
+    // 엔진이 네임스패이스를 네임스페이스로 고쳤는데, 사용자가 원문대로 되돌렸다
+    let model = tiers::builtin(TIER_2M).unwrap();
+    let raw = "네임스패이스 목록 확인해줘";
+    let mut learn = LearnTable::new();
+    let fixed = correct::fix(&model, &learn, raw);
+    assert!(
+        fixed.changes.iter().any(|c| c.raw == "네임스패이스"),
+        "사전 조건: 엔진이 이 낱말을 고쳐야 합니다 ({:?})",
+        fixed.changes
+    );
+
+    let learned = learn.learn_revision_against(raw, Some(&fixed.text), raw);
+    assert!(learned >= 1, "되돌린 낱말을 배우지 못했습니다");
+    assert!(learn.is_kept(&phonetic::squash_key("네임스패이스")));
+    // 위험한 거꾸로 별칭(네임스페이스 → 네임스패이스)은 만들지 않는다
+    assert!(learn.get(&phonetic::squash_key("네임스페이스")).is_none());
+    assert!(learn.get(&phonetic::squash_key("네임스패이스")).is_none());
+
+    // 이제 어떤 크기에서도 그 낱말은 그대로 둔다
+    for tier in TIERS {
+        let m = tiers::builtin(tier).unwrap();
+        assert_eq!(correct::fix(&m, &learn, raw).text, raw, "{} 모델", tiers::label(tier));
+    }
+
+    // 다른 낱말 고치기는 여전히 된다 (학습이 교정기를 망가뜨리지 않았다)
+    assert_eq!(
+        correct::fix(&model, &learn, "러스트 LMM 모델로 100kg짜리 만들어줘").text,
+        "러스트 LLM 모델로 100KB짜리 만들어줘"
+    );
+    assert_eq!(correct::fix(&model, &learn, "그라파나 대쉬보드 열어줘").text, "그라파나 대시보드 열어줘");
+}
+
+#[test]
+fn keep_learning_can_be_recorded_without_the_engine_output() {
+    // 엔진 출력을 함께 주지 않아도, 엔진이 건드릴 만한 낱말을 되돌렸으면 지킨다
+    let mut learn = LearnTable::new();
+    let n = learn.learn_revision("네임스패이스 목록 확인해줘", "네임스패이스 목록 확인해줘");
+    assert!(n >= 1, "되돌린 낱말을 배우지 못했습니다");
+    assert!(learn.is_kept(&phonetic::squash_key("네임스패이스")));
+    let model = tiers::builtin(TIER_2M).unwrap();
+    assert_eq!(
+        correct::fix(&model, &learn, "네임스패이스 목록 확인해줘").text,
+        "네임스패이스 목록 확인해줘"
+    );
+}
+
+#[test]
+fn keep_survives_save_and_load() {
+    let dir = std::env::temp_dir().join(format!("kvf-keep-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("learn.txt");
+    let path = path.to_str().unwrap();
+
+    let mut t = LearnTable::new();
+    t.add("네프릿", "레포지터리");
+    assert!(t.keep_word("물자"));
+    assert!(t.keep_word("받은"));
+    assert_eq!(t.save(path).unwrap(), 3);
+
+    let mut loaded = LearnTable::new();
+    assert_eq!(loaded.load(path).unwrap(), 3);
+    assert!(loaded.is_kept(&phonetic::squash_key("물자")));
+    assert!(loaded.is_kept(&phonetic::squash_key("받은")));
+    for tier in TIERS {
+        let model = tiers::builtin(tier).unwrap();
+        assert_eq!(correct::fix(&model, &loaded, REAL_WORLD_SENTENCE).changes.len(), 0);
+        assert_eq!(correct::fix(&model, &loaded, "네프릿 정리해줘").text, "레포지터리 정리해줘");
+    }
+    std::fs::remove_file(path).ok();
 }

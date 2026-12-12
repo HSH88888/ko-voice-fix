@@ -32,6 +32,11 @@ int32_t kvf_custom_free(int32_t handle);
 /* 자가학습 */
 int32_t kvf_learn(const uint16_t *wrong, int32_t wrong_len, const uint16_t *right, int32_t right_len);
 int32_t kvf_learn_revision(const uint16_t *raw, int32_t raw_len, const uint16_t *edited, int32_t edited_len);
+int32_t kvf_learn_revision_fixed(const uint16_t *raw, int32_t raw_len,
+                                 const uint16_t *fixed, int32_t fixed_len,
+                                 const uint16_t *edited, int32_t edited_len);
+int32_t kvf_learn_keep(const uint16_t *word, int32_t len);
+int32_t kvf_learn_keep_count(void);
 int32_t kvf_learn_count(void);
 int32_t kvf_learn_clear(void);
 int32_t kvf_learn_save_path(const uint16_t *path, int32_t len);

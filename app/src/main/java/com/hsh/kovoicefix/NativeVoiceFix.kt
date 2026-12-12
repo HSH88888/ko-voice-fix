@@ -42,6 +42,12 @@ object NativeVoiceFix {
     /** 고친 문장 전체에서 배운다 — 배운 짝 수 */
     external fun learnRevision(raw: String, edited: String): Int
 
+    /** 엔진 출력까지 함께 보고 배운다 — 되돌린 낱말은 "그대로 두기"로 기억한다 */
+    external fun learnRevisionAgainst(raw: String, fixed: String, edited: String): Int
+
+    /** "이 낱말은 그대로 두기" */
+    external fun keepWord(word: String): Boolean
+
     external fun learnCount(): Int
 
     external fun learnClear(): Int

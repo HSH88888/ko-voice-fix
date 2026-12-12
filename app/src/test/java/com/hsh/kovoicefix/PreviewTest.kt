@@ -69,7 +69,7 @@ class PreviewTest {
 
     @Test
     fun compareTab() {
-        render("ko-voice-fix-1.0.1-비교.png") {
+        render("ko-voice-fix-1.0.2-비교.png") {
             KvfTheme { KvfApp(learnPath = "/tmp/kvf-learn-preview.tsv") }
         }
     }
@@ -77,7 +77,7 @@ class PreviewTest {
     /** 마이크를 누른 뒤(듣는 중) 화면 — 버튼이 붉은 '듣는 중' 상태로 바뀐다 */
     @Test
     fun listeningState() {
-        render("ko-voice-fix-1.0.1-듣는중.png") {
+        render("ko-voice-fix-1.0.2-듣는중.png") {
             KvfTheme {
                 androidx.compose.material3.Surface(
                     modifier = Modifier.fillMaxSize(),
@@ -102,7 +102,7 @@ class PreviewTest {
 
     @Test
     fun simulatorTab() {
-        render("ko-voice-fix-1.0.1-시뮬레이터.png") {
+        render("ko-voice-fix-1.0.2-시뮬레이터.png") {
             KvfTheme {
               androidx.compose.material3.Surface(
                 modifier = Modifier.fillMaxSize(),

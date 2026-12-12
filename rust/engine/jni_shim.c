@@ -135,6 +135,38 @@ Java_com_hsh_kovoicefix_NativeVoiceFix_learnRevision(JNIEnv *env, jclass cls, js
 }
 
 JNIEXPORT jint JNICALL
+Java_com_hsh_kovoicefix_NativeVoiceFix_learnRevisionAgainst(JNIEnv *env, jclass cls, jstring raw, jstring fixed, jstring edited) {
+    (void) cls;
+    jsize an = 0, fn = 0, bn = 0;
+    const jchar *a = lock_string(env, raw, &an);
+    const jchar *f = lock_string(env, fixed, &fn);
+    const jchar *b = lock_string(env, edited, &bn);
+    jint learned = 0;
+    if (a != NULL && f != NULL && b != NULL) {
+        learned = kvf_learn_revision_fixed((const uint16_t *) a, (int32_t) an,
+                                           (const uint16_t *) f, (int32_t) fn,
+                                           (const uint16_t *) b, (int32_t) bn);
+    }
+    if (a != NULL) (*env)->ReleaseStringChars(env, raw, a);
+    if (f != NULL) (*env)->ReleaseStringChars(env, fixed, f);
+    if (b != NULL) (*env)->ReleaseStringChars(env, edited, b);
+    return learned;
+}
+
+JNIEXPORT jboolean JNICALL
+Java_com_hsh_kovoicefix_NativeVoiceFix_keepWord(JNIEnv *env, jclass cls, jstring word) {
+    (void) cls;
+    jsize n = 0;
+    const jchar *w = lock_string(env, word, &n);
+    jboolean ok = JNI_FALSE;
+    if (w != NULL) {
+        ok = kvf_learn_keep((const uint16_t *) w, (int32_t) n) ? JNI_TRUE : JNI_FALSE;
+        (*env)->ReleaseStringChars(env, word, w);
+    }
+    return ok;
+}
+
+JNIEXPORT jint JNICALL
 Java_com_hsh_kovoicefix_NativeVoiceFix_learnCount(JNIEnv *env, jclass cls) {
     (void) env; (void) cls;
     return kvf_learn_count();

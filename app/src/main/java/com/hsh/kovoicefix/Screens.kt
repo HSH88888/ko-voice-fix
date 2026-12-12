@@ -258,7 +258,7 @@ fun CompareTab(
                     Text("직접 고쳐서 학습시키기")
                 }
                 Text(
-                    "배운 짝 ${learnedCount}개",
+                    "배운 것 ${learnedCount}개",
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -284,7 +284,7 @@ fun CompareTab(
             onDismiss = { showLearn = false },
             onLearn = { edited ->
                 showLearn = false
-                onLearned(Engine.learnRevision(raw, edited))
+                onLearned(Engine.learnRevision(raw, result?.text ?: raw, edited))
             },
         )
     }
@@ -321,6 +321,12 @@ private fun LearnDialog(
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(top = 6.dp),
+                )
+                Text(
+                    "엔진이 잘못 바꿔 놓은 낱말을 원문대로 되돌려 두면, 그 낱말은 다시 건드리지 않도록 배웁니다.",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.padding(top = 4.dp),
                 )
             }
         },

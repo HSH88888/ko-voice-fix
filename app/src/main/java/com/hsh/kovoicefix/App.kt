@@ -164,7 +164,7 @@ fun KvfApp(learnPath: String) {
                         learnedCount = Engine.learnCount()
                         Engine.saveLearning(learnPath)
                         scope.launch {
-                            snackbar.showSnackbar(if (learned > 0) "${learned}개를 배웠습니다 — 이제 모든 크기에서 고쳐집니다" else "배운 것이 없습니다")
+                            snackbar.showSnackbar(if (learned > 0) "${learned}개를 배웠습니다 — 이제 모든 크기에서 똑같이 적용됩니다" else "배운 것이 없습니다")
                         }
                     },
                     onClearLearning = {

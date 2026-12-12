@@ -4,10 +4,15 @@
 //!   1. 자가학습 표 → 2. 문장 조각 별칭(오인 표기) → 3. 낱말 하나씩:
 //!      규칙(영문·숫자) → 사전에 있으면 그대로 → 소리 후보 + 문맥 점수
 //!
-//! 점수는 세 가지를 섞는다. 소리가 얼마나 비슷한가(0.62), 그 말이 얼마나 흔한가(0.24),
-//! 앞뒤 말과 얼마나 잘 어울리는가(0.14). 원문을 그대로 두는 쪽에도 같은 점수를 매겨
+//! 점수는 세 가지를 섞는다. 소리가 얼마나 비슷한가(0.52), 그 말이 얼마나 흔한가(0.18),
+//! 앞뒤 말과 얼마나 잘 어울리는가(0.30). 원문을 그대로 두는 쪽에도 같은 점수를 매겨
 //! "바꾸는 것이 확실히 이득일 때만" 바꾼다 — 멀쩡한 말을 건드리지 않는 것이 교정기의
 //! 절반이다.
+//!
+//! 1.0.2 부터는 짧은 낱말을 더 조심한다. 1~2음절 낱말은 배운 것·별칭이 아니면
+//! 문맥이 단단히 받쳐 주고 소리가 거의 같을 때만 바꾼다 ("물자"→"문자",
+//! "받은"→"버튼" 같은 과교정을 막는다). 사용자가 되돌린 낱말은 자가학습의
+//! "그대로 두기"(keep) 목록에 남아 어떤 크기에서도 손대지 않는다.
 
 use crate::learn::LearnTable;
 use crate::model::{Model, FLAG_LATIN};
@@ -27,6 +32,18 @@ fn min_freq_for(syl: usize) -> u16 {
 }
 const MIN_SIM: f32 = 0.79;
 const REPLACE_MARGIN: f32 = 0.075;
+/// 사전에 없던 3음절 이상 낱말 — 이만큼 소리가 비슷해야 사전 낱말로 바꾼다
+const MIN_SIM_LONG_OOV: f32 = 0.88;
+/// 1~2음절 낱말 — 문맥이 단단히 받쳐 줄 때만, 그리고 이만큼 비슷할 때만
+const MIN_SIM_SHORT: f32 = 0.90;
+/// 문맥이 "단단하다"고 볼 바이그램 최소 횟수
+const STRONG_BIGRAM: u16 = 2;
+
+// 점수 가중치 — 문맥의 몫을 1.0.1(0.14)보다 크게 키워, 흔하다는 이유만으로
+// 문맥에 안 맞는 후보가 이기지 못하게 한다.
+const W_SIM: f32 = 0.52;
+const W_FREQ: f32 = 0.18;
+const W_CTX: f32 = 0.30;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Change {
@@ -64,26 +81,62 @@ fn is_latin_word(s: &str) -> bool {
     !s.is_empty() && s.chars().all(|c| c.is_ascii_alphabetic())
 }
 
+/// 함께 쓰인 횟수 → 0~1 세기 (3번 넘으면 사실상 1.0)
+fn ctx_strength(count: u16) -> f32 {
+    if count == 0 {
+        0.0
+    } else {
+        ((count as f32).ln_1p() / 3f32.ln_1p()).min(1.0)
+    }
+}
+
+/// 앞뒤 말과 얼마나 잘 어울리는가 — 양쪽 바이그램과 트라이그램을 함께 본다.
 fn context_score(model: &Model, cand: &str, prev: Option<&str>, next: Option<&str>) -> f32 {
-    let mut hit = 0.0f32;
+    let mut sum = 0.0f32;
     let mut tot = 0.0f32;
     if let Some(p) = prev {
         tot += 1.0;
-        if model.bigram_count(p, cand) > 0 {
-            hit += 1.0;
-        }
+        sum += ctx_strength(model.bigram_count(p, cand));
     }
     if let Some(n) = next {
         tot += 1.0;
-        if model.bigram_count(cand, n) > 0 {
-            hit += 1.0;
-        }
+        sum += ctx_strength(model.bigram_count(cand, n));
     }
     if tot == 0.0 {
-        0.0
-    } else {
-        hit / tot
+        return 0.0;
     }
+    let pair = sum / tot;
+    let tri = match (prev, next) {
+        (Some(p), Some(n)) => ctx_strength(model.trigram_count(p, cand, n)),
+        _ => 0.0,
+    };
+    (0.7 * pair + 0.3 * tri).min(1.0)
+}
+
+/// 문맥이 단단히 받쳐 주는가 — 짧은 낱말을 건드릴 수 있는 유일한 문.
+///
+/// 한쪽 이웃만 있을 때는 그 바이그램이 여러 번 함께 쓰였어야 하고,
+/// 양쪽 이웃이 있으면 양쪽 다 그렇거나 트라이그램이 실제로 있어야 한다.
+fn strong_context(model: &Model, cand: &str, prev: Option<&str>, next: Option<&str>) -> bool {
+    match (prev, next) {
+        (Some(p), Some(n)) => {
+            if model.trigram_count(p, cand, n) > 0 {
+                return true;
+            }
+            model.bigram_count(p, cand) >= STRONG_BIGRAM
+                && model.bigram_count(cand, n) >= STRONG_BIGRAM
+        }
+        (Some(p), None) => model.bigram_count(p, cand) >= STRONG_BIGRAM,
+        (None, Some(n)) => model.bigram_count(cand, n) >= STRONG_BIGRAM,
+        (None, None) => false,
+    }
+}
+
+/// 흔한 활용 꼴(조사·어미가 붙은 꼴)로 끝나는가 — 이런 말은 서로를 쉽게 밀어낸다
+const COMMON_INFLECTION_TAILS: &[&str] = &["은", "는", "을", "이", "가", "에", "로", "고", "며", "서"];
+
+fn ends_with_common_inflection(core: &str) -> bool {
+    COMMON_INFLECTION_TAILS.iter().any(|t| core.len() > t.len() && core.ends_with(t))
 }
 
 /// 낱말 끝에 붙은 조사 떼기 (긴 것부터) — "대쉬보드에" → ("대쉬보드", "에")
@@ -164,7 +217,7 @@ fn fix_acronym(
         if ctx <= 0.0 {
             continue; // 문맥이 받쳐 주지 않으면 약어를 바꾸지 않는다
         }
-        let score = 0.55 * sim + 0.25 * freq_norm(w.freq) + 0.20 * ctx;
+        let score = 0.50 * sim + 0.20 * freq_norm(w.freq) + 0.30 * ctx;
         if best.map(|(s, _)| score > s).unwrap_or(true) {
             best = Some((score, id));
         }
@@ -288,7 +341,7 @@ fn best_candidate(
         let ctx = context_score(model, &w.text, prev, next);
         // 활용형(조사·어미가 붙은 꼴)이 원형을 밀어내지 않게 살짝 눌러 준다
         let infl_penalty = if w.flags & crate::model::FLAG_INFLECTED != 0 { 0.03 } else { 0.0 };
-        let score = 0.62 * sim + 0.24 * freq_norm(w.freq) + 0.14 * ctx - infl_penalty;
+        let score = W_SIM * sim + W_FREQ * freq_norm(w.freq) + W_CTX * ctx - infl_penalty;
         if best.as_ref().map(|b| score > b.score).unwrap_or(true) {
             best = Some(Cand { id, sim, score });
         }
@@ -319,6 +372,11 @@ fn fix_token(
         }
     }
 
+    // 1b) 사용자가 "그대로 두기"로 확인한 낱말 — 어떤 크기에서든 손대지 않는다
+    if !key.is_empty() && learn.is_kept(&key) {
+        return None;
+    }
+
     // 2) 규칙 — 영문·숫자 섞인 낱말
     if core.chars().any(|c| c.is_ascii_alphabetic()) {
         if let Some(fixed) = fix_mixed(model, core, prev, next) {
@@ -347,29 +405,45 @@ fn fix_token(
     }
     let cand = best_candidate(model, core, prev, next)?;
     let w = model.word(cand.id);
-    let ctx_cand = context_score(model, &w.text, prev, next);
-    let ctx_keep = context_score(model, core, prev, next);
-    let keep_score = 0.62 + 0.14 * ctx_keep;
-    if cand.sim < MIN_SIM {
-        return None;
-    }
     // 사전에 없던 말을 바꿀 때는 훨씬 조심한다 — 멀쩡한 낱말을 사전 단어로 끌어들이지 않도록.
-    if cand.sim < 0.82 {
+    if cand.sim < MIN_SIM || cand.sim < 0.82 {
         return None;
     }
     let inflected = w.flags & crate::model::FLAG_INFLECTED != 0;
     if inflected && cand.sim < 0.93 {
         return None;
     }
-    if ctx_cand < 0.5 {
-        // 문맥이 받쳐 주지 않으면 "거의 같은 소리 + 같은 길이" 일 때만 바꾼다.
-        // 긴 낱말(4음절 이상)은 그 자체로 변별력이 커서 조금 더 너그럽게 본다.
-        let same_len = hangul::syllable_count(&w.text) == syl;
-        let long_word_ok = syl >= 4 && same_len && cand.sim >= 0.92;
-        if !(long_word_ok || (cand.sim >= 0.90 && same_len && w.freq >= 800)) {
+
+    let ctx_cand = context_score(model, &w.text, prev, next);
+    let ctx_keep = context_score(model, core, prev, next);
+    let strong = strong_context(model, &w.text, prev, next);
+
+    if syl <= 2 {
+        // 1~2음절은 아주 조심한다. 짧은 말은 소리만 비슷해서는 서로를 밀어낸다
+        // (물자→문자, 받은→버튼). 배운 것과 별칭은 위에서 이미 처리됐다.
+        if ends_with_common_inflection(core) {
             return None;
         }
+        if !(strong && cand.sim >= MIN_SIM_SHORT) {
+            return None;
+        }
+    } else {
+        // 3음절 이상 — 소리가 아주 비슷하거나 문맥이 받쳐 줄 때만 바꾼다.
+        // 멀쩡한 도메인 낱말이 흔한 사전 낱말로 끌려가지 않도록.
+        if cand.sim < MIN_SIM_LONG_OOV && !strong {
+            return None;
+        }
+        if !strong && ctx_cand < 0.5 {
+            // 문맥이 받쳐 주지 않으면 "거의 같은 소리 + 같은 길이" 일 때만 바꾼다.
+            // 긴 낱말(4음절 이상)은 그 자체로 변별력이 커서 조금 더 너그럽게 본다.
+            let same_len = hangul::syllable_count(&w.text) == syl;
+            let long_word_ok = syl >= 4 && same_len && cand.sim >= 0.92;
+            if !(long_word_ok || (cand.sim >= 0.90 && same_len && w.freq >= 800)) {
+                return None;
+            }
+        }
     }
+    let keep_score = W_SIM + W_CTX * ctx_keep;
     if cand.score >= keep_score + REPLACE_MARGIN {
         return Some((format!("{}{}", w.text, tail), "phonetic"));
     }
@@ -385,6 +459,15 @@ fn match_phrase<'a>(
 ) -> Option<(usize, String, &'static str)> {
     let max = MAX_PHRASE_TOKENS.min(tokens.len() - start);
     for span in (2..=max).rev() {
+        // 사용자가 "그대로 두기"로 확인한 낱말만으로 된 조각은 건드리지 않는다
+        let all_kept = tokens[start..start + span].iter().all(|t| {
+            let (core, _) = split_tail(t);
+            let k = squash_key(core);
+            !k.is_empty() && learn.is_kept(&k)
+        });
+        if all_kept {
+            continue;
+        }
         let mut key = String::new();
         for t in &tokens[start..start + span] {
             let (core, _) = split_tail(t);
@@ -406,14 +489,30 @@ fn match_phrase<'a>(
     let (core, tail) = split_tail(tokens[start]);
     let key = squash_key(core);
     if key.chars().count() >= 2 {
+        // 배운 짝이 있으면 그것을 따르고, 없으면 "그대로 두기"를 따른다
         if let Some(e) = learn.get(&key) {
             return Some((1, format!("{}{}", e.correct, tail), "learned"));
+        }
+        if learn.is_kept(&key) {
+            return None;
         }
         if let Some(a) = model.alias(&key) {
             return Some((1, format!("{}{}", a.to, tail), "alias"));
         }
     }
     None
+}
+
+/// 이 낱말 하나만 놓고 보았을 때 엔진이 바꿀 말인가 (가장 큰 내장 모델, 배운 것 없이).
+///
+/// 자가학습이 "사용자가 원문 그대로 되돌린 낱말"을 "그대로 두기"로 기억할지 정할 때 쓴다.
+pub fn would_change_alone(word: &str) -> bool {
+    let model = match crate::tiers::builtin(crate::tiers::TIER_2M) {
+        Ok(m) => m,
+        Err(_) => return false,
+    };
+    let base = LearnTable::new();
+    fix_token(&model, &base, word, None, None).is_some()
 }
 
 /// 원문 → 교정 결과

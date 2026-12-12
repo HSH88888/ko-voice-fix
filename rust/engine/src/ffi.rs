@@ -189,7 +189,7 @@ pub unsafe extern "C" fn kvf_learn(
     }
 }
 
-/// 자가학습: 사용자가 고친 문장 전체에서 배운다. 배운 짝 수를 돌려준다.
+/// 자가학습: 사용자가 고친 문장 전체에서 배운다. 배운 것(짝 + 그대로 두기) 수를 돌려준다.
 #[no_mangle]
 pub unsafe extern "C" fn kvf_learn_revision(
     raw: *const u16,
@@ -203,6 +203,46 @@ pub unsafe extern "C" fn kvf_learn_revision(
         Ok(mut t) => t.learn_revision(&a, &b) as i32,
         Err(_) => 0,
     }
+}
+
+/// 자가학습(엔진 출력까지 함께) — 원문과 같은데 엔진이 바꾼 낱말은 "그대로 두기"로 기억한다
+#[no_mangle]
+pub unsafe extern "C" fn kvf_learn_revision_fixed(
+    raw: *const u16,
+    raw_len: i32,
+    fixed: *const u16,
+    fixed_len: i32,
+    edited: *const u16,
+    edited_len: i32,
+) -> i32 {
+    let a = from_u16(raw, raw_len);
+    let f = from_u16(fixed, fixed_len);
+    let b = from_u16(edited, edited_len);
+    match learn::table().lock() {
+        Ok(mut t) => t.learn_revision_against(&a, Some(&f), &b) as i32,
+        Err(_) => 0,
+    }
+}
+
+/// "이 낱말은 그대로 두기" — 새로 기억했으면 1
+#[no_mangle]
+pub unsafe extern "C" fn kvf_learn_keep(word: *const u16, len: i32) -> i32 {
+    let w = from_u16(word, len);
+    match learn::table().lock() {
+        Ok(mut t) => {
+            if t.keep_word(&w) {
+                1
+            } else {
+                0
+            }
+        }
+        Err(_) => 0,
+    }
+}
+
+#[no_mangle]
+pub extern "C" fn kvf_learn_keep_count() -> i32 {
+    learn::table().lock().map(|t| t.keep_len() as i32).unwrap_or(0)
 }
 
 #[no_mangle]

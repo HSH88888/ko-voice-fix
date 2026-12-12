@@ -72,6 +72,12 @@ object Engine {
 
     fun learnRevision(raw: String, edited: String): Int = safe { NativeVoiceFix.learnRevision(raw, edited) } ?: 0
 
+    /** 엔진이 바꾼 낱말을 사용자가 되돌린 경우까지 배운다 (그 낱말은 "그대로 두기"로 남는다) */
+    fun learnRevision(raw: String, fixed: String, edited: String): Int =
+        safe { NativeVoiceFix.learnRevisionAgainst(raw, fixed, edited) } ?: 0
+
+    fun keepWord(word: String): Boolean = safe { NativeVoiceFix.keepWord(word) } == true
+
     fun learnCount(): Int = safe { NativeVoiceFix.learnCount() } ?: 0
 
     fun clearLearning() {
