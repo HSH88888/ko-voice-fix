@@ -9,6 +9,7 @@
 //! println!("{}", out.text);
 //! ```
 
+pub mod brain;
 pub mod correct;
 pub mod ffi;
 pub mod hangul;
@@ -17,7 +18,7 @@ pub mod model;
 pub mod phonetic;
 pub mod tiers;
 
-pub const VERSION: &str = "1.0.0";
+pub const VERSION: &str = "1.1.0";
 
 /// 모델 번호 + 원문 → 고친 글
 pub fn fix_text(tier: u16, text: &str) -> Result<correct::FixOutcome, String> {

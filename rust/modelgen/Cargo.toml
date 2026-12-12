@@ -1,6 +1,6 @@
 [package]
 name = "kvf-modelgen"
-version = "1.0.0"
+version = "1.1.0"
 edition = "2021"
 description = "ko-voice-fix .kvf 모델 생성기 — 100KB / 200KB / 1MB / 2MB 어휘·문맥 모델을 만든다"
 

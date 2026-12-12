@@ -14,3 +14,6 @@ app/src/main/jniLibs/
 
 # 로컬 빌드용 cargo 설정 (CI 에서는 HOST_LINKER 환경변수로 넘긴다)
 rust/.cargo/
+
+# 이전 실행이 만든 Gradle 홈(이름이 "?" 인 폴더)
+?/

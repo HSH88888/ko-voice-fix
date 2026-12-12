@@ -97,6 +97,8 @@ fn spec_roundtrip_keeps_words_aliases_and_context() {
         aliases: vec![Alias { from: "네프릿".into(), to: "레포지터리".into(), weight: 900 }],
         bigrams: vec![(token_hash("러스트"), token_hash("LLM"), 7)],
         trigrams: vec![(token_hash("러스트"), token_hash("LLM"), token_hash("모델로"), 3)],
+        phrases: vec![],
+        brain: None,
         reserve: 5,
         include_phonemes: true,
     };

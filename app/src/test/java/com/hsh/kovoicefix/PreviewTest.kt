@@ -71,7 +71,7 @@ class PreviewTest {
 
     @Test
     fun compareTab() {
-        render("ko-voice-fix-1.0.4-비교.png") {
+        render("ko-voice-fix-1.1.0-비교.png") {
             KvfTheme { KvfApp(learnPath = "/tmp/kvf-learn-preview.tsv") }
         }
     }
@@ -79,7 +79,7 @@ class PreviewTest {
     /** 마이크를 누른 뒤(듣는 중) 화면 — 버튼이 붉은 '듣는 중' 상태로 바뀐다 */
     @Test
     fun listeningState() {
-        render("ko-voice-fix-1.0.4-듣는중.png") {
+        render("ko-voice-fix-1.1.0-듣는중.png") {
             KvfTheme {
                 androidx.compose.material3.Surface(
                     modifier = Modifier.fillMaxSize(),
@@ -107,7 +107,7 @@ class PreviewTest {
     /** 바뀐 낱말을 눌렀을 때 뜨는 대화상자 내용 — 원문·교정과 "다음엔 어떻게 할까요?" 세 가지 */
     @Test
     fun changedWordDialog() {
-        render("ko-voice-fix-1.0.4-바뀐낱말.png") {
+        render("ko-voice-fix-1.1.0-바뀐낱말.png") {
             KvfTheme {
                 androidx.compose.material3.Surface(
                     modifier = Modifier.fillMaxSize(),
@@ -129,14 +129,14 @@ class PreviewTest {
 
     @Test
     fun simulatorTab() {
-        render("ko-voice-fix-1.0.4-시뮬레이터.png") {
+        render("ko-voice-fix-1.1.0-시뮬레이터.png") {
             KvfTheme {
               androidx.compose.material3.Surface(
                 modifier = Modifier.fillMaxSize(),
                 color = androidx.compose.material3.MaterialTheme.colorScheme.background,
               ) {
                 SimulatorTab(
-                    raw = "러스트 LMM 모델로 100kg짜리 만들어줘",
+                    raw = "원래 변압기 운영하고 하는 것은 너무 중요하다 왜냐하면 부활시설비에 비해 변압기 용량이 적다면 제대로 전력을 사용하기 어려울 것이고 구역량이 굉장히 참고로 변액증명은 수정 현빈은 용량과 같다",
                     onRawChange = {},
                     learnEpoch = 0,
                     customModels = emptyList(),

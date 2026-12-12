@@ -1,6 +1,6 @@
 [package]
 name = "ko-voice-fix-engine"
-version = "1.0.0"
+version = "1.1.0"
 edition = "2021"
 description = "ko-voice-fix — 한국어 구글 음성입력(STT) 사후 교정 엔진 (순수 Rust, 외부 크레이트 0개)"
 

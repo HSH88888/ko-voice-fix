@@ -14,6 +14,7 @@
 //! "받은"→"버튼" 같은 과교정을 막는다). 사용자가 되돌린 낱말은 자가학습의
 //! "그대로 두기"(keep) 목록에 남아 어떤 크기에서도 손대지 않는다.
 
+use crate::brain;
 use crate::learn::LearnTable;
 use crate::model::{Model, FLAG_LATIN};
 use crate::phonetic::{self, squash_key};
@@ -143,7 +144,8 @@ const COMMON_INFLECTION_TAILS: &[&str] = &["은", "는", "을", "이", "가", "�
 /// (바랍니다→빠릅니다, 많습니다→맞습니다, 조정하겠습니다→추천하겠습니다,
 /// 보고한다→비교한다). 이런 꼴로 끝나는 말은 배운 것·별칭이 아니면 손대지 않는다.
 const PREDICATE_TAILS: &[&str] = &[
-    "습니다", "ㅂ니다", "니다", "세요", "어요", "아요", "한다", "된다", "했다",
+    "습니다", "ㅂ니다", "니다", "세요", "어요", "아요", "는다", "한다", "된다", "했다", "해라",
+    "하라", "해요", "해줘",
 ];
 
 /// 서술어가 문장을 맺는 꼴로 끝나는가 (줄기까지 있어야 한다 — "합니다" 는 되고 "니다" 는 안 된다)
@@ -548,8 +550,7 @@ fn match_phrase<'a>(
     None
 }
 
-/// 이 낱말 하나만 놓고 보았을 때 엔진이 바꿀 말인가 (가장 큰 내장 모델, 배운 것 없이).
-///
+/// 이 낱말 하나만 놓고 보았을 때 엔진이 바꿀 말인가 (가장 큰 내장 모델, 배운 것 없이).///
 /// 자가학습이 "사용자가 원문 그대로 되돌린 낱말"을 "그대로 두기"로 기억할지 정할 때 쓴다.
 pub fn would_change_alone(word: &str) -> bool {
     let model = match crate::tiers::builtin(crate::tiers::TIER_2M) {
@@ -560,12 +561,93 @@ pub fn would_change_alone(word: &str) -> bool {
     fix_token(&model, &base, word, None, None).is_some()
 }
 
+/// 4세대 두뇌가 이 자리에서 바꿀 조각을 고른다 — (낱말 수, 바꿀 글)
+///
+/// 안전 장치: 이 조각에 사전에 없는 한글 낱말이 있어야 하고, 사용자가 배운
+/// 낱말·"그대로 두기" 낱말은 절대 건드리지 않는다.
+fn brain_span(
+    model: &Model,
+    learn: &LearnTable,
+    toks: &[&str],
+    cores: &[&str],
+    start: usize,
+) -> Option<(usize, String)> {
+    if model.brain.is_none() || toks.len() < 2 {
+        return None;
+    }
+    // 이 자리부터 이어서 볼 수 있는 낱말 수 (배운 것·지키는 낱말·영문숫자에서 끊긴다)
+    let mut max_span = 0usize;
+    while max_span < 3 && start + max_span < toks.len() {
+        let c = cores[start + max_span];
+        if c.is_empty()
+            || c.chars().any(|ch| !hangul::is_syllable(ch) && !ch.is_whitespace())
+        {
+            break;
+        }
+        let key = squash_key(c);
+        if key.is_empty() || learn.is_kept(&key) || learn.get(&key).is_some() {
+            break;
+        }
+        max_span += 1;
+    }
+    if max_span == 0 {
+        return None;
+    }
+    // 두뇌는 사전에 없는 낱말이 낀 자리에서만 묻는다 (느리고, 필요 없는 곳은 건드리지 않는다)
+    let mut near_oov = false;
+    for t in &cores[start..start + max_span.min(2)] {
+        if !model.contains(t) && hangul::syllable_count(t) >= 2 {
+            near_oov = true;
+        }
+    }
+    if !near_oov {
+        return None;
+    }
+    let d = brain::decide(model, cores, start)?;
+    if d.span > max_span {
+        return None;
+    }
+    // 고른 조각 안에 사전에 없는 낱말이 실제로 있어야 한다
+    let mut oov = false;
+    for t in &cores[start..start + d.span] {
+        if !model.contains(t) && hangul::syllable_count(t) >= 2 {
+            oov = true;
+        }
+        // 서술어(동사·형용사) 꼴은 두뇌가 건드리지 않는다 — 말투가 달라지면 뜻이 달라진다
+        if BRAIN_PROTECTED_TAILS.iter().any(|tail| t.len() > tail.len() && t.ends_with(tail)) {
+            return None;
+        }
+        // 관형형(-ㄹ 것이다)처럼 받침 ㄹ 로 끝나는 꼴도 건드리지 않는다
+        if t.chars()
+            .last()
+            .and_then(hangul::decompose)
+            .map(|(_, _, jong)| jong == 8)
+            .unwrap_or(false)
+        {
+            return None;
+        }
+    }
+    if !oov {
+        return None;
+    }
+    Some((d.span, d.text))
+}
+
+/// 두뇌가 절대 건드리지 않는 서술어·말투 끝 (1.0.3 의 서술어 잠금보다 조금 넓다)
+const BRAIN_PROTECTED_TAILS: &[&str] = &[
+    "습니다", "ㅂ니다", "니다", "세요", "어요", "아요", "해요", "예요", "이에요", "이야", "야",
+    "해", "줘", "줄게", "할게", "한다", "된다", "했다", "인데", "지만", "거야", "더라", "네요",
+    "나요", "을까", "ㄹ까", "해서", "하면", "가면", "오면", "으면", "니까", "면서", "는데",
+    "려고", "도록", "기에", "길래", "다면", "라면", "해라", "하라", "해줘", "하자", "해도", "하거나",
+];
+
 /// 원문 → 교정 결과
 pub fn fix(model: &Model, learn: &LearnTable, input: &str) -> FixOutcome {
     let toks: Vec<&str> = input.split_whitespace().collect();
     if toks.is_empty() {
         return FixOutcome { text: String::new(), changes: Vec::new() };
     }
+    let cores: Vec<&str> = toks.iter().map(|t| split_tail(t).0).collect();
     let mut out: Vec<String> = Vec::with_capacity(toks.len());
     let mut changes: Vec<Change> = Vec::new();
     let mut i = 0usize;
@@ -576,6 +658,18 @@ pub fn fix(model: &Model, learn: &LearnTable, input: &str) -> FixOutcome {
                 changes.push(Change { raw: raw.clone(), fixed: target.clone(), kind });
             }
             out.push(target);
+            i += span;
+            continue;
+        }
+        // 4세대 두뇌 — 사전에 없는 낱말(들)을 문맥으로 다시 고른다
+        if let Some((span, target)) = brain_span(model, learn, &toks, &cores, i) {
+            let (_, tail) = split_tail(toks[i + span - 1]);
+            let fixed = format!("{}{}", target, tail);
+            let raw = toks[i..i + span].join(" ");
+            if raw != fixed {
+                changes.push(Change { raw: raw.clone(), fixed: fixed.clone(), kind: "brain" });
+            }
+            out.push(fixed);
             i += span;
             continue;
         }

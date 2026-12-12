@@ -43,7 +43,7 @@ fn model_for(tier: i32) -> Result<std::sync::Arc<Model>, String> {
 
 #[no_mangle]
 pub extern "C" fn kvf_version() -> i32 {
-    10_000
+    11_000
 }
 
 /// 교정 결과만: 고친 글

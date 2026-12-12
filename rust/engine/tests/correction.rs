@@ -34,6 +34,8 @@ fn context_model(
         aliases: vec![],
         bigrams,
         trigrams,
+        phrases: vec![],
+        brain: None,
         reserve: 0,
         include_phonemes: false,
     };
@@ -376,6 +378,8 @@ fn confusion_alias_still_beats_the_predicate_lock() {
         }],
         bigrams: vec![],
         trigrams: vec![],
+        phrases: vec![],
+        brain: None,
         reserve: 0,
         include_phonemes: false,
     };
@@ -398,6 +402,8 @@ fn exact_context_can_still_unlock_a_predicate() {
         aliases: vec![],
         bigrams: vec![(token_hash("검토"), token_hash("보관한다"), 3)],
         trigrams: vec![],
+        phrases: vec![],
+        brain: None,
         reserve: 0,
         include_phonemes: false,
     };
@@ -530,4 +536,98 @@ fn keep_survives_save_and_load() {
         assert_eq!(correct::fix(&model, &loaded, "네프릿 정리해줘").text, "레포지터리 정리해줘");
     }
     std::fs::remove_file(path).ok();
+}
+
+// ── 1.1.0: 4세대 두뇌 (Engram + Sparse Attention + MoE) ───────────────────
+
+/// 사용자가 실제로 구글 음성입력으로 말한 전기·설비 문장 — 1.0.4 는 0곳 수정이었다.
+const ELECTRIC_STT: &str = "원래 변압기 운영하고 하는 것은 너무 중요하다 왜냐하면 부활시설비에 비해 변압기 용량이 적다면 제대로 전력을 사용하기 어려울 것이고 구역량이 굉장히 참고로 변액증명은 수정 현빈은 용량과 같다";
+const ELECTRIC_FIX: &str = "원래 변압기 운영하고 하는 것은 너무 중요하다 왜냐하면 부하설비에 비해 변압기 용량이 적다면 제대로 전력을 사용하기 어려울 것이고 전력량이 굉장히 참고로 변압기 명판은 수전 설비는 용량과 같다";
+
+#[test]
+fn fourth_gen_brain_fixes_the_electrical_dictation() {
+    // 부활시설비에 → 부하설비에, 구역량이 → 전력량이,
+    // 변액증명은 → 변압기 명판은, 수정 현빈은 → 수전 설비는 — 네 군데 모두.
+    for tier in TIERS {
+        let model = tiers::builtin(tier).unwrap();
+        assert!(model.info().brain, "{} 모델에 두뇌가 없습니다", tiers::label(tier));
+        let learn = LearnTable::new();
+        let out = correct::fix(&model, &learn, ELECTRIC_STT);
+        assert_eq!(out.text, ELECTRIC_FIX, "{} 모델: {:?}", tiers::label(tier), out.changes);
+        assert_eq!(out.changes.len(), 4, "{} 모델: {:?}", tiers::label(tier), out.changes);
+    }
+}
+
+#[test]
+fn brain_repairs_misheard_domain_words_where_context_supports_them() {
+    let cases = [
+        (
+            "변압기 용량이 부활시설비에 비해 적다면 전력 사용이 어렵다",
+            "변압기 용량이 부하설비에 비해 적다면 전력 사용이 어렵다",
+        ),
+        ("구역량이 갑자기 올라갔다", "전력량이 갑자기 올라갔다"),
+        ("변액증명은 보여줘", "변압기 명판은 보여줘"),
+        ("수정 현빈은 용량을 확인해라", "수전 설비는 용량을 확인해라"),
+    ];
+    for tier in TIERS {
+        for (raw, want) in cases {
+            assert_eq!(fix(tier, raw), want, "{} 모델: {}", tiers::label(tier), raw);
+        }
+    }
+}
+
+#[test]
+fn brain_leaves_clean_domain_sentences_alone() {
+    // 두뇌가 분야를 알아도, 멀쩡한 문장은 건드리지 않는다.
+    let clean = [
+        "변압기 용량은 부하설비 용량보다 커야 한다",
+        "수전 설비는 변압기 명판에 적힌 용량과 같다",
+        "차단기와 배전반 상태를 점검한다",
+        "전기실에서 부하 설비의 전력량을 계량한다",
+        "전력량이 갑자기 올라가면 변압기 부하가 커진다",
+        "부하설비 용량을 계산해서 변압기를 고른다",
+        "수변전 설비의 안전 점검을 실시한다",
+        "전력량이 적으면 설비를 제대로 돌리기 어렵다",
+        "배관과 밸브에서 누수가 없는지 확인한다",
+        "서버 로그를 확인해서 오류 원인을 찾는다",
+        "매출과 원가를 비교해 손익을 계산한다",
+        "주말에 가족과 여행을 간다",
+    ];
+    for tier in TIERS {
+        for s in clean {
+            assert_eq!(fix(tier, s), s, "{} 모델이 멀쩡한 분야 문장을 건드렸습니다: {}", tiers::label(tier), s);
+        }
+    }
+}
+
+#[test]
+fn keep_learning_overrides_the_brain() {
+    // 사용자가 "부활시설비에"를 그대로 두라고 하면 두뇌도 손대지 않는다
+    let mut learn = LearnTable::new();
+    assert!(learn.keep_word("부활시설비에"));
+    for tier in TIERS {
+        let model = tiers::builtin(tier).unwrap();
+        let out = correct::fix(&model, &learn, ELECTRIC_STT);
+        assert!(
+            !out.changes.iter().any(|c| c.raw.contains("부활시설비")),
+            "{} 모델이 지키라는 낱말을 바꿨습니다: {:?}",
+            tiers::label(tier),
+            out.changes
+        );
+        // 나머지 세 곳은 그대로 고친다
+        assert!(out.text.contains("전력량이"));
+        assert!(out.text.contains("수전 설비는"));
+    }
+}
+
+#[test]
+fn brain_models_carry_lexicon_phrases() {
+    for tier in TIERS {
+        let m = tiers::builtin(tier).unwrap();
+        let info = m.info();
+        assert!(info.brain, "{}", tiers::label(tier));
+        assert!(info.phrases >= 40, "{}: {}", tiers::label(tier), info.phrases);
+        // 사전 구(句)가 후보 찾기에 실제로 쓰인다
+        assert!(m.skel_phrases.keys().count() > 10);
+    }
 }

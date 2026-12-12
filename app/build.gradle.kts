@@ -12,8 +12,8 @@ android {
         applicationId = "com.hsh.kovoicefix"
         minSdk = 26
         targetSdk = 34
-        versionCode = 5
-        versionName = "1.0.4"
+        versionCode = 6
+        versionName = "1.1.0"
         resourceConfigurations += listOf("ko", "en")
         // 교정 엔진(.so)은 폰(arm64)에만 싣는다
         ndk { abiFilters += listOf("arm64-v8a") }

@@ -14,6 +14,7 @@
 
 use std::collections::HashMap;
 
+use crate::brain;
 use crate::hangul;
 use crate::phonetic;
 
@@ -42,6 +43,13 @@ pub struct Alias {
     pub weight: u16,
 }
 
+/// 사전 구(句) — 두세 낱말이 함께 쓰이는 꼴 ("수전 설비는", "변압기 명판")
+#[derive(Clone, Debug)]
+pub struct Phrase {
+    pub text: String,
+    pub freq: u16,
+}
+
 #[derive(Clone, Debug, Default)]
 pub struct ModelSpec {
     pub name: String,
@@ -50,6 +58,10 @@ pub struct ModelSpec {
     pub aliases: Vec<Alias>,
     pub bigrams: Vec<(u32, u32, u16)>,
     pub trigrams: Vec<(u32, u32, u32, u16)>,
+    /// 4세대 두뇌가 찾을 사전 구(句)
+    pub phrases: Vec<Phrase>,
+    /// 4세대 두뇌 — Engram 표 + Sparse Attention + MoE (이미 직렬화한 바이트)
+    pub brain: Option<Vec<u8>>,
     /// RESV 조각 길이 — 파일을 정확한 목표 크기로 맞추는 정렬 여유(수 바이트)
     pub reserve: usize,
     /// 미리 계산한 발음 열(PHON)을 파일에 넣을까 — 넣으면 불러올 때 다시 계산하지 않는다
@@ -67,6 +79,10 @@ impl ModelSpec {
 
     pub fn alias_item_size(a: &Alias) -> usize {
         2 + phonetic::squash_key(&a.from).len() + 2 + a.to.len() + 2
+    }
+
+    pub fn phrase_item_size(p: &Phrase) -> usize {
+        2 + p.text.len() + 2
     }
 
     pub fn bigram_item_size() -> usize {
@@ -93,11 +109,14 @@ impl ModelSpec {
             0
         };
         let aliases: usize = self.aliases.iter().map(Self::alias_item_size).sum();
+        let phrases: usize = self.phrases.iter().map(Self::phrase_item_size).sum();
         self.header_size()
-            + SECTION_OVERHEAD * 6
+            + SECTION_OVERHEAD * 8
             + words
             + phon
             + aliases
+            + phrases
+            + self.brain.as_ref().map(|b| b.len()).unwrap_or(0)
             + self.bigrams.len() * Self::bigram_item_size()
             + self.trigrams.len() * Self::trigram_item_size()
             + self.reserve
@@ -161,6 +180,22 @@ impl ModelSpec {
             out.extend_from_slice(&a.weight.to_le_bytes());
         }
 
+        // PHR — 사전 구(句)
+        out.extend_from_slice(b"PHR ");
+        out.extend_from_slice(&(body_len_phrases(self) as u32).to_le_bytes());
+        for p in &self.phrases {
+            out.extend_from_slice(&(p.text.len() as u16).to_le_bytes());
+            out.extend_from_slice(p.text.as_bytes());
+            out.extend_from_slice(&p.freq.to_le_bytes());
+        }
+
+        // BRAI — 4세대 두뇌 (Engram + Sparse Attention + MoE)
+        if let Some(b) = &self.brain {
+            out.extend_from_slice(b"BRAI");
+            out.extend_from_slice(&(b.len() as u32).to_le_bytes());
+            out.extend_from_slice(b);
+        }
+
         // BIGR
         out.extend_from_slice(b"BIGR");
         out.extend_from_slice(&((self.bigrams.len() * 10) as u32).to_le_bytes());
@@ -199,6 +234,10 @@ fn body_len_aliases(spec: &ModelSpec) -> usize {
     spec.aliases.iter().map(ModelSpec::alias_item_size).sum()
 }
 
+fn body_len_phrases(spec: &ModelSpec) -> usize {
+    spec.phrases.iter().map(ModelSpec::phrase_item_size).sum()
+}
+
 /// 불러온 모델 — 조회용 색인까지 갖는다.
 pub struct Model {
     pub name: String,
@@ -207,6 +246,10 @@ pub struct Model {
     pub words: Vec<Word>,
     /// 단어 → 소리열 (한 번만 계산)
     pub phonemes: Vec<Vec<u8>>,
+    /// 사전 구(句)
+    pub phrases: Vec<Phrase>,
+    /// 4세대 두뇌 (없는 모델도 있다 — 1.0.x 와 사용자가 만든 .kvf)
+    pub brain: Option<brain::Brain>,
     /// 소문자 단어 → 단어 번호
     exact: HashMap<String, u32>,
     /// squash(오인표기) → 별칭 번호
@@ -214,6 +257,14 @@ pub struct Model {
     pub aliases: Vec<Alias>,
     /// (음절수 << 8) | 첫 소리 → 단어 번호들
     buckets: HashMap<u32, Vec<u32>>,
+    /// 소리 골격 → 단어 번호들 (4세대 두뇌의 후보 찾기)
+    pub skel_words: HashMap<String, Vec<u32>>,
+    /// (첫 음절 뼈대 << 8) | 음절수 → 단어 번호들 (골격이 두 글자 다른 후보까지)
+    pub rime_words: HashMap<u32, Vec<u32>>,
+    /// 소리 골격 → 구(句) 번호들
+    pub skel_phrases: HashMap<String, Vec<u32>>,
+    /// 공백을 뗀 구(句) 글자 → 빈도
+    phrase_freq: HashMap<String, u16>,
     bigrams: HashMap<u64, u16>,
     trigrams: HashMap<(u32, u32, u32), u16>,
 }
@@ -254,6 +305,8 @@ impl Model {
 
         let mut words: Vec<Word> = Vec::new();
         let mut aliases: Vec<Alias> = Vec::new();
+        let mut phrases: Vec<Phrase> = Vec::new();
+        let mut brain_raw: Option<Vec<u8>> = None;
         let mut phon_raw: Vec<Vec<u8>> = Vec::new();
         let mut bigrams_raw: Vec<(u32, u32, u16)> = Vec::new();
         let mut trigrams_raw: Vec<(u32, u32, u32, u16)> = Vec::new();
@@ -317,6 +370,24 @@ impl Model {
                         aliases.push(Alias { from, to, weight });
                     }
                 }
+                b"PHR " => {
+                    let mut q = 0usize;
+                    while q + 4 <= body.len() {
+                        let tl = u16::from_le_bytes([body[q], body[q + 1]]) as usize;
+                        q += 2;
+                        if q + tl + 2 > body.len() {
+                            return Err("구(句) 조각이 깨졌습니다".into());
+                        }
+                        let text = String::from_utf8_lossy(&body[q..q + tl]).to_string();
+                        q += tl;
+                        let freq = u16::from_le_bytes([body[q], body[q + 1]]);
+                        q += 2;
+                        phrases.push(Phrase { text, freq });
+                    }
+                }
+                b"BRAI" => {
+                    brain_raw = Some(body.to_vec());
+                }
                 b"BIGR" => {
                     let mut q = 0usize;
                     while q + 10 <= body.len() {
@@ -352,6 +423,12 @@ impl Model {
             words: Vec::with_capacity(words.len()),
             alias_index: HashMap::with_capacity(aliases.len() * 2),
             aliases: Vec::with_capacity(aliases.len()),
+            phrases: Vec::with_capacity(phrases.len()),
+            brain: None,
+            skel_words: HashMap::new(),
+            rime_words: HashMap::new(),
+            skel_phrases: HashMap::new(),
+            phrase_freq: HashMap::new(),
             buckets: HashMap::new(),
             bigrams: HashMap::with_capacity(bigrams_raw.len() * 2),
             trigrams: HashMap::with_capacity(trigrams_raw.len() * 2),
@@ -365,9 +442,29 @@ impl Model {
             let syl = hangul::syllable_count(&w.text).min(255) as u32;
             let first = ph.first().copied().unwrap_or(0) as u32;
             model.buckets.entry(syl * 256 + first).or_default().push(i as u32);
+            if let Some(sk) = brain::skeleton(&w.text) {
+                model.skel_words.entry(sk).or_default().push(i as u32);
+            }
+            if let Some(r) = brain::first_rime(&w.text) {
+                model.rime_words.entry(((r as u32) << 8) | syl).or_default().push(i as u32);
+            }
             model.exact.entry(w.text.to_lowercase()).or_insert(i as u32);
             model.phonemes.push(ph);
             model.words.push(w);
+        }
+        for (i, p) in phrases.into_iter().enumerate() {
+            if let Some(sk) = brain::skeleton(&p.text) {
+                model.skel_phrases.entry(sk).or_default().push(i as u32);
+            }
+            let joined: String = p.text.chars().filter(|c| !c.is_whitespace()).collect();
+            let e = model.phrase_freq.entry(joined).or_insert(0);
+            if p.freq > *e {
+                *e = p.freq;
+            }
+            model.phrases.push(p);
+        }
+        if let Some(raw) = brain_raw {
+            model.brain = brain::Brain::from_bytes(&raw);
         }
         for (i, a) in aliases.into_iter().enumerate() {
             model.alias_index.entry(phonetic::squash_key(&a.from)).or_default().push(i as u32);
@@ -392,6 +489,11 @@ impl Model {
 
     pub fn contains(&self, text: &str) -> bool {
         self.exact_id(text).is_some()
+    }
+
+    /// 구(句)의 빈도 (공백 무시)
+    pub fn phrase_freq(&self, joined: &str) -> u16 {
+        self.phrase_freq.get(joined).copied().unwrap_or(0)
     }
 
     pub fn alias(&self, squash: &str) -> Option<&Alias> {
@@ -437,6 +539,8 @@ impl Model {
             aliases: self.aliases.len(),
             bigrams: self.bigrams.len(),
             trigrams: self.trigrams.len(),
+            phrases: self.phrases.len(),
+            brain: self.brain.is_some(),
         }
     }
 }
@@ -450,6 +554,8 @@ pub struct ModelInfo {
     pub aliases: usize,
     pub bigrams: usize,
     pub trigrams: usize,
+    pub phrases: usize,
+    pub brain: bool,
 }
 
 impl ModelInfo {
